@@ -4,7 +4,7 @@
 
 ## 当前范围
 
-Phase 1.0 建立 Java 21、Spring Boot 3.5、JDBC、Actuator、Maven Wrapper 和 MySQL 8.4 Compose 工程底座。尚无业务表、购票、认证、并发优化或 Agent；数据库约束和事务协议仍是设计，尚待验证。审验结果见 [Phase 1.0 审验](docs/reviews/phase-1.0-review.md)。
+Phase 1.1 使用 Flyway 管理五张核心表的 MySQL DDL，已在隔离的 MySQL 8.4.7 测试库验证库存、订单唯一性、外键和 CHECK 约束，详见 [Phase 1.1 审验](docs/reviews/phase-1.1-review.md)。购票、取消、认证、并发优化、Redis、MQ 和 Agent 仍为规划；事务和并发协议尚未实现。
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
@@ -26,7 +26,6 @@ $env:DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
 $env:DB_PASSWORD = Read-Host 'MySQL 应用账户密码'
 Set-Location backend
 .\mvnw.cmd test
-.\mvnw.cmd '-Dtest=DatabaseConnectionIT' test
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -38,9 +37,27 @@ docker compose --env-file .env -f infra/compose.yaml stop
 
 停止不删除数据卷。容器初始化只在空数据卷进行；不要在需要保留数据时删除卷。
 
+应用启动时 Flyway 自动验证并迁移配置的数据库；已有非 Flyway 管理的业务表时，先检查并解决冲突，切勿直接 baseline 或 clean。V1 使用 `utf8mb4_0900_as_cs`，状态列区分大小写；`DATETIME(3)` 由应用按 UTC 写入。
+
+## 数据库集成测试
+
+先确认 3308 空闲，创建独立测试容器与卷。其默认测试库为 `pulsepass_test`，不使用开发库：
+
+```powershell
+docker compose --env-file .env -f infra/compose.test.yaml up -d
+docker compose --env-file .env -f infra/compose.test.yaml ps
+$env:TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3308/pulsepass_test'
+$env:TEST_DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
+$env:TEST_DB_PASSWORD = Read-Host '测试数据库账户密码'
+Set-Location backend
+.\mvnw.cmd '-Dtest=SchemaConstraintsIT' test
+```
+
+测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；每项测试使用独立事务并回滚测试行。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。
+
 ## 目录
 
 - `backend/`：单体 Spring Boot 工程与测试。
-- `infra/compose.yaml`：本地 MySQL 服务和命名卷。
+- `infra/compose.yaml`、`infra/compose.test.yaml`：隔离的开发和测试 MySQL 服务与命名卷。
 - `docs/`：业务与数据库设计及阶段审验。
 - `.env.example`：本地 Compose 配置模板，不含真实密码。

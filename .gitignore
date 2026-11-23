@@ -39,6 +39,7 @@ credentials.json
 *.sqlite3
 *.db
 *.sql
+!backend/src/main/resources/db/migration/*.sql
 
 # Docker local data and overrides
 .docker-data/
