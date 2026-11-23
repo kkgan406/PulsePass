@@ -14,14 +14,14 @@ import urllib.request
 
 ROOT=Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
-OUT=ROOT/'benchmarks/results/phase23'
+OUT=ROOT/os.getenv('PERF_RESULTS_DIR','benchmarks/results/phase23')
 OUT.mkdir(parents=True,exist_ok=True)
 JAVA=Path(os.environ['JAVA_HOME'])/'bin/java.exe'
 JAVAC=Path(os.environ['JAVA_HOME'])/'bin/javac.exe'
 CP=str(OUT/'classes')+';'+os.environ['MYSQL_CONNECTOR_JAR']
 (OUT/'classes').mkdir(exist_ok=True)
 subprocess.run([str(JAVAC),'-encoding','UTF-8','-d',str(OUT/'classes'),'benchmarks/scripts/PerfData.java','benchmarks/scripts/PerfMysqlSampler.java'],check=True)
-diag=(OUT/'diagnostic-credentials.txt').read_text().splitlines()
+diag=Path(os.getenv('PERF_DIAG_CREDENTIALS',str(ROOT/'benchmarks/results/phase23/diagnostic-credentials.txt'))).read_text().splitlines()
 os.environ['PERF_DIAG_USERNAME'],os.environ['PERF_DIAG_PASSWORD']=diag[:2]
 
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -74,7 +74,7 @@ def run(name,vu,it):
   k6exit=p.returncode
  finally:
   end=now();flag.set();stopfile.touch();ht.join(15);ds.join(20);monitor.wait(timeout=20)
- meta={'start_utc':start,'end_utc':end,'vu':vu,'iterations_per_vu':it,'planned_requests':n,'k6_exit':k6exit,'mysql_sampler_exit':monitor.returncode,'git_head':'449ed74','monitor_interval_seconds':0.5}
+ meta={'start_utc':start,'end_utc':end,'vu':vu,'iterations_per_vu':it,'planned_requests':n,'k6_exit':k6exit,'mysql_sampler_exit':monitor.returncode,'git_head':subprocess.check_output(['git','rev-parse','--short','HEAD'],text=True).strip(),'monitor_interval_seconds':0.5}
  (path/'meta.json').write_text(json.dumps(meta,indent=2),encoding='utf8')
  summary=path/'summary.json'
  if not summary.exists(): raise RuntimeError('no summary, retain run for audit')

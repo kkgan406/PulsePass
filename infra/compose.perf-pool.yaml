@@ -1,0 +1,5 @@
+# Only used with the isolated perf compose project and explicit experiment value.
+services:
+  app:
+    environment:
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${PERF_HIKARI_MAX:?Set PERF_HIKARI_MAX}
