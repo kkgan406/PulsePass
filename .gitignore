@@ -19,6 +19,7 @@ venv/
 .mypy_cache/
 
 # Local environment, logs and credentials
+.local/
 .env
 .env.*
 !.env.example

@@ -1,37 +1,46 @@
 # PulsePass
 
-面向大型活动抢票的高并发交易与智能运营实践项目。
+面向活动票务交易与智能运营的实践项目。先保证业务正确，再优化并发，最后接入 Agent。
 
-- **高并发**：先建立正确的交易链路，再根据实际瓶颈优化。
-- **一致性**：以 MySQL 事务和数据库约束保护核心业务规则。
-- **Agent**：规划用于辅助运营分析和建议，不参与库存扣减决策。
+## 当前范围
 
-## 当前进度
+Phase 1.0 建立 Java 21、Spring Boot 3.5、JDBC、Actuator、Maven Wrapper 和 MySQL 8.4 Compose 工程底座。尚无业务表、购票、认证、并发优化或 Agent；数据库约束和事务协议仍是设计，尚待验证。审验结果见 [Phase 1.0 审验](docs/reviews/phase-1.0-review.md)。
 
-Phase 0.2：已完成数据库逻辑设计、订单约束和同步事务边界文档。当前仅有设计文档，尚无业务代码，数据库设计尚未在 MySQL 验证。
+[业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
-- [业务模型](docs/01-business-model.md)
-- [购票流程](docs/02-purchase-flow.md)
-- [系统边界](docs/03-system-boundary.md)
-- [初始架构 ADR](docs/adr/0001-initial-architecture.md)
-- [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
+## 本地启动（PowerShell）
 
-## 规划技术栈（Planned）
+需要 Java 21 和运行中的 Docker Desktop。首次复制环境模板，并在 `.env` 中设置不同的本地密码；已有数据卷的初始化账户不会随 `.env` 修改而自动更新。
 
-Java 21、Spring Boot 3、MyBatis-Plus、MySQL 8；后续按需引入 Redis、RocketMQ、Docker Compose、k6、Prometheus、Grafana，以及 Python、FastAPI、LangGraph。上述选型均为规划，并不表示已经安装或实现。
+```powershell
+Copy-Item .env.example .env
+notepad .env
+docker compose --env-file .env -f infra/compose.yaml up -d
+docker compose --env-file .env -f infra/compose.yaml ps
+```
 
-## 系统架构（Planned）
+等待 MySQL healthy 后，在同一终端设置应用账户和密码（不要提交 `.env`）：
 
-待核心交易系统实现后补充架构图。
+```powershell
+$env:DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
+$env:DB_PASSWORD = Read-Host 'MySQL 应用账户密码'
+Set-Location backend
+.\mvnw.cmd test
+.\mvnw.cmd '-Dtest=DatabaseConnectionIT' test
+.\mvnw.cmd spring-boot:run
+```
 
-## 启动方法（Planned）
+另开终端访问 `http://localhost:8080/actuator/health`。默认 JDBC URL 为 `jdbc:mysql://127.0.0.1:3307/pulsepass`；自定义端口时设置 `DB_URL`，应用端口冲突时设置 `SERVER_PORT`。停止应用用 Ctrl+C；从项目根目录停止数据库：
 
-待应用实现后补充。
+```powershell
+docker compose --env-file .env -f infra/compose.yaml stop
+```
 
-## 性能测试（Planned）
+停止不删除数据卷。容器初始化只在空数据卷进行；不要在需要保留数据时删除卷。
 
-待交易链路正确实现后，补充测试环境、方法和实测结果。
+## 目录
 
-## 分支约定
-
-`main` 保存稳定的阶段成果；`feat/*` 用于功能开发，`docs/*` 用于较大的文档变更，`fix/*` 用于错误修复。
+- `backend/`：单体 Spring Boot 工程与测试。
+- `infra/compose.yaml`：本地 MySQL 服务和命名卷。
+- `docs/`：业务与数据库设计及阶段审验。
+- `.env.example`：本地 Compose 配置模板，不含真实密码。

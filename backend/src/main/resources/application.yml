@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: pulsepass
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/pulsepass}
+    username: ${DB_USERNAME:pulsepass}
+    password: ${DB_PASSWORD:}
+server:
+  port: ${SERVER_PORT:8080}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
