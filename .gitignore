@@ -52,3 +52,5 @@ compose.override.yaml
 Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
+# Raw per-run manifests, k6 output, and logs can contain local IDs or environment details.
+benchmarks/results/

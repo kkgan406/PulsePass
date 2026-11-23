@@ -10,6 +10,8 @@ Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返�
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
+本机 Phase 2.2 短时 k6 测试中，10/50/100 VU 的 HTTP 请求吞吐分别约为 114.86/163.82/192.88 次/秒，全部为成功购票且数据库审计通过；结果仅供本机基线参考，详见 [性能基线](docs/11-k6-baseline.md)。
+
 ## 本地启动（PowerShell）
 
 需要 Java 21 和运行中的 Docker Desktop。首次复制环境模板，并在 `.env` 中设置不同的本地密码；已有数据卷的初始化账户不会随 `.env` 修改而自动更新。
