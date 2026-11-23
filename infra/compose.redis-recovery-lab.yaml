@@ -1,0 +1,20 @@
+name: pulsepass-phase33-redis-recovery
+services:
+  redis:
+    image: redis:7.4.7
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+    ports:
+      - "127.0.0.1:6384:6379"
+    volumes:
+      - recovery_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+networks:
+  default:
+    name: pulsepass-phase33-recovery-network
+volumes:
+  recovery_data:
+    name: pulsepass-phase33-recovery-data
