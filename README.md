@@ -4,7 +4,9 @@
 
 ## 当前范围
 
-Phase 1.1 使用 Flyway 管理五张核心表的 MySQL DDL，已在隔离的 MySQL 8.4.7 测试库验证库存、订单唯一性、外键和 CHECK 约束，详见 [Phase 1.1 审验](docs/reviews/phase-1.1-review.md)。购票、取消、认证、并发优化、Redis、MQ 和 Agent 仍为规划；事务和并发协议尚未实现。
+Phase 1.2 实现活动创建与查询、票种及库存的事务性创建与查询；五表由 Flyway 管理。接口和限制见 [API 文档](docs/07-activity-ticket-api.md)，验证见 [Phase 1.2 审验](docs/reviews/phase-1.2-review.md)。购票、取消、认证、并发优化、Redis、MQ 和 Agent 仍为规划。
+
+**创建接口仅供本机开发演示，尚无认证和权限控制。** 服务默认绑定 `127.0.0.1`；不要将其公开到外网。
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
@@ -51,6 +53,7 @@ $env:TEST_DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
 $env:TEST_DB_PASSWORD = Read-Host '测试数据库账户密码'
 Set-Location backend
 .\mvnw.cmd '-Dtest=SchemaConstraintsIT' test
+.\mvnw.cmd '-Dtest=ActivityTicketApiIT' test
 ```
 
 测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；每项测试使用独立事务并回滚测试行。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。

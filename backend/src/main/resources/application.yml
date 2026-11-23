@@ -1,11 +1,15 @@
 spring:
   application:
     name: pulsepass
+  jackson:
+    deserialization:
+      accept-float-as-int: false
   datasource:
     url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/pulsepass}
     username: ${DB_USERNAME:pulsepass}
     password: ${DB_PASSWORD:}
 server:
+  address: 127.0.0.1
   port: ${SERVER_PORT:8080}
 management:
   endpoints:
