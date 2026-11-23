@@ -1,0 +1,20 @@
+name: pulsepass-phase30-redis-lab
+services:
+  redis:
+    image: redis:7.4.7
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+    ports:
+      - "127.0.0.1:6383:6379"
+    volumes:
+      - redis_lab_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+networks:
+  default:
+    name: pulsepass-phase30-redis-lab-network
+volumes:
+  redis_lab_data:
+    name: pulsepass-phase30-redis-lab-data
