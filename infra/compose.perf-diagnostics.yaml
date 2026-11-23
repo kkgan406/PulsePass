@@ -1,0 +1,6 @@
+# Opt-in diagnostics only for the isolated perf application. The published
+# application port in compose.perf.yaml binds to 127.0.0.1 on the host.
+services:
+  app:
+    environment:
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,metrics
