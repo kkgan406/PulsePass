@@ -4,9 +4,9 @@
 
 ## 当前范围
 
-Phase 1.2 实现活动创建与查询、票种及库存的事务性创建与查询；五表由 Flyway 管理。接口和限制见 [API 文档](docs/07-activity-ticket-api.md)，验证见 [Phase 1.2 审验](docs/reviews/phase-1.2-review.md)。购票、取消、认证、并发优化、Redis、MQ 和 Agent 仍为规划。
+Phase 1.3 实现活动与票种管理、MySQL 同步购票及订单查询；五表由 Flyway 管理。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md) 和 [Phase 1.3 审验](docs/reviews/phase-1.3-review.md)。取消、支付、认证、性能优化、Redis、MQ 和 Agent 仍为规划。
 
-**创建接口仅供本机开发演示，尚无认证和权限控制。** 服务默认绑定 `127.0.0.1`；不要将其公开到外网。
+**所有创建、购票和订单查询接口仅供本机开发演示，尚无认证和权限控制。** 服务默认绑定 `127.0.0.1`；不要将其公开到外网。请求中的 userId 不是可信身份。
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
@@ -54,6 +54,7 @@ $env:TEST_DB_PASSWORD = Read-Host '测试数据库账户密码'
 Set-Location backend
 .\mvnw.cmd '-Dtest=SchemaConstraintsIT' test
 .\mvnw.cmd '-Dtest=ActivityTicketApiIT' test
+.\mvnw.cmd '-Dtest=PurchaseIT' test
 ```
 
 测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；每项测试使用独立事务并回滚测试行。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。
