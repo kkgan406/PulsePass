@@ -4,7 +4,7 @@
 
 ## 当前范围
 
-Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；五表由 Flyway 管理。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。支付、认证、性能优化、Redis、MQ 和 Agent 仍为规划。
+Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；五表由 Flyway 管理。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。支付、认证、MQ 和 Agent 尚未接入。
 
 **所有创建、购票、取消和订单查询接口仅供本机开发演示，尚无认证和权限控制。** 服务默认绑定 `127.0.0.1`；不要将其公开到外网。请求中的 userId 不是可信身份。
 
@@ -12,7 +12,7 @@ Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返�
 
 本机 Phase 2.2 短时 k6 测试中，10/50/100 VU 的 HTTP 请求吞吐分别约为 114.86/163.82/192.88 次/秒，全部为成功购票且数据库审计通过；结果仅供本机基线参考，详见 [性能基线](docs/11-k6-baseline.md)。
 
-Phase 3.0 已完成独立 Redis + Lua 库存预留正确性实验；它未接入正式购票链路，详见 [实验记录](docs/14-redis-lua-inventory-lab.md) 和 [审验](docs/reviews/phase-3.0-review.md)。 Phase 3.1 已形成 [Redis/MySQL 协调设计](docs/15-redis-mysql-coordination-design.md)，推荐先在隔离环境验证 MySQL 权威方案。
+正式演示链路仍为 MySQL 同步购票。Redis Lua 预扣是隔离实验，Redis Shadow 是隔离的同步与恢复研究原型；部分代际隔离和进程恢复已在受控测试中验证，完整自动恢复尚未实现。没有实测证明 Redis Shadow 提升购票吞吐；MQ 和 Agent 尚未接入。详见 [Phase 3 架构决策](docs/19-shadow-architecture-decision.md)。
 
 ## 本地启动（PowerShell）
 
