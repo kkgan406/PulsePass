@@ -11,6 +11,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,17 +21,20 @@ import org.slf4j.MDC;
 public final class ToolExecutor implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(ToolExecutor.class);
     private final ToolRegistry registry;
-    private final BooleanSupplier authorized;
+    private final Supplier<BooleanSupplier> authorizeAndCapture;
     private final ThreadPoolExecutor workers;
     private final MeterRegistry meters;
 
-    public ToolExecutor(ToolRegistry registry, BooleanSupplier authorized, int workerCount, int queueCapacity) {
+    ToolExecutor(ToolRegistry registry, BooleanSupplier authorized, int workerCount, int queueCapacity) {
         this(registry, authorized, workerCount, queueCapacity, null);
     }
-    public ToolExecutor(ToolRegistry registry, BooleanSupplier authorized, int workerCount, int queueCapacity, MeterRegistry meters) {
+    ToolExecutor(ToolRegistry registry, BooleanSupplier authorized, int workerCount, int queueCapacity, MeterRegistry meters) {
+        this(registry, () -> authorized.getAsBoolean() ? authorized : null, workerCount, queueCapacity, meters);
+    }
+    ToolExecutor(ToolRegistry registry, Supplier<BooleanSupplier> authorizeAndCapture, int workerCount, int queueCapacity, MeterRegistry meters) {
         if (workerCount < 1 || queueCapacity < 1) throw new IllegalArgumentException("Invalid capacity");
         this.registry = registry;
-        this.authorized = authorized;
+        this.authorizeAndCapture = authorizeAndCapture;
         this.meters = meters;
         this.workers = new ThreadPoolExecutor(workerCount, workerCount, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(queueCapacity), new ThreadPoolExecutor.AbortPolicy());
@@ -54,7 +58,10 @@ public final class ToolExecutor implements AutoCloseable {
     }
     private ToolResult executeInternal(String name, JsonNode arguments, String correlationId, long started) {
         UUID id = UUID.randomUUID();
-        if (!authorized.getAsBoolean()) return ToolResult.error(id, "unknown", ToolStatus.FORBIDDEN, "FORBIDDEN");
+        BooleanSupplier reauthorize;
+        try { reauthorize = authorizeAndCapture.get(); }
+        catch (RuntimeException e) { reauthorize = null; }
+        if (reauthorize == null) return ToolResult.error(id, "unknown", ToolStatus.FORBIDDEN, "FORBIDDEN");
         AgentTool<?> tool = registry.find(name);
         if (tool == null) return ToolResult.error(id, "unknown", ToolStatus.NOT_FOUND, "NOT_FOUND");
         Object parsed;
@@ -65,10 +72,18 @@ public final class ToolExecutor implements AutoCloseable {
         ToolContext context = new ToolContext(id, correlationId, deadline);
         if (context.expired()) return ToolResult.error(id, name, ToolStatus.TIMEOUT, "TIMEOUT");
         Future<ToolResult> future;
+        BooleanSupplier executionAuthorization = reauthorize;
         try {
             future = workers.submit(() -> {
                 if (correlationId != null) MDC.put("correlation_id", correlationId);
-                try { context.requireTimeRemaining(); return invoke(tool, parsed, context); }
+                try {
+                    context.requireTimeRemaining();
+                    boolean current;
+                    try { current = executionAuthorization.getAsBoolean(); } catch (RuntimeException e) { current = false; }
+                    context.requireTimeRemaining();
+                    if (!current) return ToolResult.error(id, name, ToolStatus.FORBIDDEN, "FORBIDDEN");
+                    return invoke(tool, parsed, context);
+                }
                 finally { MDC.remove("correlation_id"); }
             });
         } catch (RejectedExecutionException e) { return ToolResult.error(id, name, ToolStatus.BUSY, "BUSY"); }
@@ -101,5 +116,7 @@ public final class ToolExecutor implements AutoCloseable {
     private static <A> ToolResult invoke(AgentTool<A> tool, Object argument, ToolContext context) {
         return tool.execute((A) argument, context);
     }
+    int queuedTasks() { return workers.getQueue().size(); }
+    int activeWorkers() { return workers.getActiveCount(); }
     @Override public void close() { workers.shutdownNow(); }
 }

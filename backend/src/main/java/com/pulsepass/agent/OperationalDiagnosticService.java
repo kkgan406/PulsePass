@@ -123,9 +123,12 @@ public final class OperationalDiagnosticService {
             findings.add(finding("EVIDENCE_INCOMPLETE", fact, "status", fact.status().name()));
         long usable = facts.stream().filter(f -> f.status() == ToolStatus.OK || f.status() == ToolStatus.PARTIAL).count();
         ToolStatus status = usable == 0 ? ToolStatus.UNAVAILABLE : !incomplete && facts.stream().allMatch(f -> f.status() == ToolStatus.OK) ? ToolStatus.OK : ToolStatus.PARTIAL;
+        var limits = new ArrayList<>(List.of("Sold-out observations are since process start, not proof of current inventory.", "A pool snapshot does not establish a row-lock cause or sustained degradation."));
+        if (incomplete) for (String name : List.of("get_purchase_metrics", "get_database_pool_metrics", "get_system_health", "get_order_statistics"))
+            if (find(facts, name) == null) limits.add("Not observed: " + name);
         return result("get_operational_diagnostics", status, "shared_readonly_services", "mixed_scopes", Map.of("facts", List.copyOf(facts), "findings", List.copyOf(findings),
                 "hypotheses", List.of(), "recommendedChecks", List.of("Investigate dependency and pool observations before inferring a cause.")),
-                List.of("Sold-out observations are since process start, not proof of current inventory.", "A pool snapshot does not establish a row-lock cause or sustained degradation."));
+                limits);
     }
     private static ToolResult find(List<ToolResult> facts, String name) {
         return facts.stream().filter(f -> f.tool().equals(name)).findFirst().orElse(null);

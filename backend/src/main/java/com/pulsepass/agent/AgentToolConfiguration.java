@@ -74,12 +74,18 @@ public class AgentToolConfiguration {
         };
     }
     static boolean authorized(JdbcAccountDetails accounts) {
+        return captureAuthorization(accounts) != null;
+    }
+    static java.util.function.BooleanSupplier captureAuthorization(JdbcAccountDetails accounts) {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof AccountPrincipal principal)
-                || !principal.isEnabled() || !"ADMIN".equals(principal.role())) return false;
-        try { return accounts.stillCurrent(principal); } catch (RuntimeException e) { return false; }
+                || !principal.isEnabled() || !"ADMIN".equals(principal.role())) return null;
+        try {
+            if (!accounts.stillCurrent(principal)) return null;
+            return () -> { try { return accounts.stillCurrent(principal); } catch (RuntimeException e) { return false; } };
+        } catch (RuntimeException e) { return null; }
     }
     @Bean(destroyMethod = "close") ToolExecutor toolExecutor(ToolRegistry registry, JdbcAccountDetails accounts, MeterRegistry meters, AgentToolProperties properties) {
-        return new ToolExecutor(registry, () -> authorized(accounts), properties.workers(), properties.queueCapacity(), meters);
+        return new ToolExecutor(registry, () -> captureAuthorization(accounts), properties.workers(), properties.queueCapacity(), meters);
     }
 }
