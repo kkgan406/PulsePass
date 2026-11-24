@@ -12,8 +12,11 @@ final class PurchaseLab {
     enum Fault { NONE, AFTER_ORDER, BEFORE_COMMIT, AFTER_COMMIT }
     static final class Unknown extends Exception { Unknown(Throwable cause) { super(cause); } }
     static final class Conflict extends Exception { Conflict(String message) { super(message); } }
+    interface Hook { default void afterClaim(Connection c, int attempt) throws Exception {} default void beforeCommit(Connection c) throws Exception {} default void onRetry(SQLException e, int attempt) throws Exception {} }
+    private final Hook hook;
     private final String url, user, password;
-    PurchaseLab(String url, String user, String password) { this.url=url; this.user=user; this.password=password; }
+    PurchaseLab(String url, String user, String password) { this(url,user,password,new Hook() {}); }
+    PurchaseLab(String url, String user, String password, Hook hook) { this.url=url; this.user=user; this.password=password; this.hook=hook; }
     Connection open() throws SQLException { return DriverManager.getConnection(url,user,password); }
     static void execute(Connection c,String sql,Object... args) throws SQLException {
         try(var p=c.prepareStatement(sql)) { for(int i=0;i<args.length;i++) p.setObject(i+1,args[i]); p.executeUpdate(); }
@@ -27,12 +30,12 @@ final class PurchaseLab {
         String fp=fingerprint(r);
         // Only known-rolled-back deadlocks or lock timeouts are eligible for bounded retry.
         for(int attempt=0;attempt<3;attempt++) {
-            try { return once(r,fp,fault); }
-            catch(SQLException e) { if((e.getErrorCode()!=1213 && e.getErrorCode()!=1205) || attempt==2) throw e; }
+            try { return once(r,fp,fault,attempt); }
+            catch(SQLException e) { if((e.getErrorCode()!=1213 && e.getErrorCode()!=1205) || attempt==2) throw e; hook.onRetry(e,attempt); }
         }
         throw new AssertionError();
     }
-    private Result once(Request r,String fp,Fault fault) throws Exception {
+    private Result once(Request r,String fp,Fault fault,int attempt) throws Exception {
         try(Connection c=open()) {
             c.setAutoCommit(false);
             boolean committing=false;
@@ -44,6 +47,7 @@ final class PurchaseLab {
                     // End the losing transaction before reading the authoritative committed row.
                     c.rollback(); return recover(r,fp);
                 }
+                hook.afterClaim(c,attempt);
                 if(r.quantity()!=1) throw new IllegalArgumentException("only one ticket supported");
                 Savepoint business=c.setSavepoint();
                 String price;
@@ -68,6 +72,7 @@ final class PurchaseLab {
                 if(fault==Fault.AFTER_ORDER) throw new SQLException("injected after order");
                 String snapshot="v1|"+id+"|"+r.user()+"|"+r.activity()+"|"+r.ticket()+"|"+price;
                 execute(c,"UPDATE phase40_purchase_requests SET request_status='SUCCEEDED',order_id=?,response_snapshot=? WHERE user_id=? AND request_id=?",id,snapshot,r.user(),r.requestId());
+                hook.beforeCommit(c);
                 if(fault==Fault.BEFORE_COMMIT) throw new SQLException("injected before commit");
                 committing=true; c.commit(); committing=false;
                 if(fault==Fault.AFTER_COMMIT) throw new Unknown(null);
@@ -100,6 +105,6 @@ final class PurchaseLab {
                 if("FAILED_FINAL".equals(status) && missing && ("SOLD_OUT".equals(snapshot)||"ACTIVE_ORDER".equals(snapshot))) return new Result(status,null,snapshot);
                 throw new IllegalStateException("invalid request record");
             }
-        }
+        } catch(SQLException e) { throw new Unknown(e); }
     }
 }

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.*;
 class PurchaseIdempotencyLabIT {
     static PurchaseLab lab;
     static long base;
+    static final Map<Long,String> runIds=new ConcurrentHashMap<>();
     static void sql(Connection c,String q,Object... a) throws SQLException { PurchaseLab.execute(c,q,a); }
     static long scalar(Connection c,String q,Object... a) throws SQLException {
         try(var p=c.prepareStatement(q)){for(int i=0;i<a.length;i++)p.setObject(i+1,a[i]);try(var r=p.executeQuery()){if(!r.next())throw new SQLException("missing");return r.getLong(1);}}
@@ -17,7 +18,7 @@ class PurchaseIdempotencyLabIT {
     @BeforeAll static void init() throws Exception {
         String url=System.getenv("BENCH_DB_URL"),user=System.getenv("BENCH_DB_USERNAME"),pass=System.getenv("BENCH_DB_PASSWORD");
         if(url==null || !url.matches("jdbc:mysql://(127\\.0\\.0\\.1|localhost):[0-9]+/pulsepass_bench(?:\\?.*)?") || user==null || pass==null) throw new IllegalStateException("isolated local bench required");
-        lab=new PurchaseLab(url,user,pass); base=System.currentTimeMillis()*1000;
+        lab=new PurchaseLab(url,user,pass); base=1_000_000_000_000L+new java.security.SecureRandom().nextLong(8_000_000_000_000_000L);
         try(var c=lab.open();var s=c.createStatement()){
             try(var r=s.executeQuery("SELECT DATABASE(), VERSION()")){assertTrue(r.next());assertEquals("pulsepass_bench",r.getString(1));assertTrue(r.getString(2).startsWith("8.4.7"));System.out.println("PHASE40 DB "+r.getString(1)+" "+r.getString(2));}
             s.execute("CREATE TABLE IF NOT EXISTS phase40_activities (id BIGINT PRIMARY KEY) ENGINE=InnoDB");
@@ -27,11 +28,11 @@ class PurchaseIdempotencyLabIT {
             s.execute("CREATE TABLE IF NOT EXISTS phase40_purchase_requests (user_id BIGINT NOT NULL,request_id VARCHAR(64) COLLATE utf8mb4_0900_as_cs NOT NULL,request_fingerprint CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,request_status VARCHAR(16) COLLATE utf8mb4_0900_as_cs NOT NULL,order_id BIGINT NULL,response_snapshot VARCHAR(255) NULL,created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),PRIMARY KEY(user_id,request_id),FOREIGN KEY(order_id) REFERENCES phase40_orders(id),CHECK (request_status IN ('PROCESSING','SUCCEEDED','FAILED_FINAL'))) ENGINE=InnoDB");
         }
     }
-    static void fixture(long a,long t,int stock) throws Exception { try(var c=lab.open()){sql(c,"INSERT INTO phase40_activities VALUES (?)",a);sql(c,"INSERT INTO phase40_tickets VALUES (?,?,123.45)",t,a);sql(c,"INSERT INTO phase40_inventory VALUES (?,?,?)",t,stock,stock);} }
+    static void fixture(long a,long t,int stock) throws Exception { String run=UUID.randomUUID().toString();runIds.put(t,run);System.out.printf("PHASE40 FIXTURE run=%s activity=%d ticket=%d%n",run,a,t); try(var c=lab.open()){sql(c,"INSERT INTO phase40_activities VALUES (?)",a);sql(c,"INSERT INTO phase40_tickets VALUES (?,?,123.45)",t,a);sql(c,"INSERT INTO phase40_inventory VALUES (?,?,?)",t,stock,stock);} }
     static void audit(long t,int available,int active,int requests) throws Exception {try(var c=lab.open()){
         long initial=scalar(c,"SELECT initial_stock FROM phase40_inventory WHERE ticket_id=?",t), left=scalar(c,"SELECT available FROM phase40_inventory WHERE ticket_id=?",t), count=scalar(c,"SELECT COUNT(*) FROM phase40_orders WHERE ticket_id=? AND status='CONFIRMED'",t);
         long records=scalar(c,"SELECT COUNT(*) FROM phase40_purchase_requests WHERE response_snapshot LIKE ?", "%|"+t+"|%");
-        System.out.printf("PHASE40 AUDIT ticket=%d initial=%d available=%d active=%d matching_success_records=%d%n",t,initial,left,count,records);
+        System.out.printf("PHASE40 AUDIT run=%s ticket=%d initial=%d available=%d active=%d matching_success_records=%d%n",runIds.get(t),t,initial,left,count,records);
         assertEquals(available,left);assertEquals(active,count);assertEquals(requests,records);assertEquals(initial,left+count);
     }}
     @Test void sequentialAndRecovery() throws Exception {
