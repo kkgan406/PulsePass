@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@org.springframework.context.annotation.Import(TestIdentity.class)
 class PurchaseIT {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) throws Exception {
@@ -75,6 +76,8 @@ class PurchaseIT {
     }
     @AfterEach void cleanup() {
         reset(purchaseRepo,orderRepo);
+        TestIdentity.clear();
+        for(long id:users) jdbc.update("DELETE FROM purchase_requests WHERE user_id=?",id);
         jdbc.update("DELETE FROM orders WHERE activity_id=?",activity);
         jdbc.update("DELETE i FROM inventories i JOIN ticket_types t ON t.id=i.ticket_type_id WHERE t.activity_id=?",activity);
         jdbc.update("DELETE FROM ticket_types WHERE activity_id=?",activity);
@@ -85,13 +88,15 @@ class PurchaseIT {
     int orderCount() { return jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE activity_id=?",Integer.class,activity); }
     String body(long u,long t) { return "{\"userId\":"+u+",\"ticketTypeId\":"+t+"}"; }
     void postPurchase(long u,long t,int expected) throws Exception {
-        mvc.perform(post("/api/v1/purchases").contentType(MediaType.APPLICATION_JSON).content(body(u,t))).andExpect(status().is(expected));
+        TestIdentity.set(u>0?u:1);
+        mvc.perform(post("/api/v1/purchases").header("Idempotency-Key",UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(body(u,t))).andExpect(status().is(expected));
     }
 
     @Test void successfulPurchaseAndOrderQuery() throws Exception {
         assertTrue(AopUtils.isAopProxy(service));
         long u=user();
-        var result=mvc.perform(post("/api/v1/purchases").contentType(MediaType.APPLICATION_JSON).content(body(u,ticket)))
+        TestIdentity.set(u);
+        var result=mvc.perform(post("/api/v1/purchases").header("Idempotency-Key",UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(body(u,ticket)))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("CONFIRMED")).andExpect(jsonPath("$.priceSnapshot").value(123.45)).andReturn();
         var node=json.readTree(result.getResponse().getContentAsString());
         long id=node.get("orderId").asLong();

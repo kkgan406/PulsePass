@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@org.springframework.context.annotation.Import(TestIdentity.class)
 class CancellationIT {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry p) throws Exception {
@@ -70,9 +71,10 @@ class CancellationIT {
         activity=insert("INSERT INTO activities(name,starts_at,sale_starts_at,sale_ends_at,status) VALUES (?,DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 2 DAY),DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 DAY),DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 DAY),'ON_SALE')",UUID.randomUUID().toString());
         ticket=insert("INSERT INTO ticket_types(activity_id,name,price,status) VALUES (?,? ,123.45,'ON_SALE')",activity,UUID.randomUUID().toString());
         jdbc.update("INSERT INTO inventories(ticket_type_id,total,available) VALUES (?,10,10)",ticket);
-        owner=user(); order=purchase.purchase(new PurchaseRequest(owner,ticket)).orderId();
+        owner=user(); TestIdentity.set(owner); order=purchase.purchase(new PurchaseRequest(owner,ticket)).orderId();
     }
     @AfterEach void cleanup() {
+        TestIdentity.clear();
         reset(cancelRepo,purchaseRepo,orders);
         jdbc.update("DELETE FROM orders WHERE activity_id=?",activity);
         jdbc.update("DELETE i FROM inventories i JOIN ticket_types t ON t.id=i.ticket_type_id WHERE t.activity_id=?",activity);
@@ -90,6 +92,7 @@ class CancellationIT {
     }
     String body(long u){return "{\"userId\":"+u+"}";}
     void cancelHttp(long id,long user,int expected) throws Exception {
+        TestIdentity.set(user>0?user:owner);
         mvc.perform(post("/api/v1/orders/{id}/cancel",id).contentType(MediaType.APPLICATION_JSON).content(body(user))).andExpect(status().is(expected));
     }
 

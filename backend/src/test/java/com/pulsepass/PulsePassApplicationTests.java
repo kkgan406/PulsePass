@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class PulsePassApplicationTests {
     @MockBean
     JdbcTemplate jdbcTemplate;
+    @MockBean
+    org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Test
     void contextLoadsWithoutDatabase() {
     }

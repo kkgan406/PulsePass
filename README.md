@@ -4,9 +4,9 @@
 
 ## 当前范围
 
-Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；五表由 Flyway 管理。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。支付、认证、MQ 和 Agent 尚未接入。
+Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；Phase 4.1 增加受控购票请求幂等和 Flyway 迁移。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。支付、认证、MQ 和 Agent 尚未接入。
 
-**所有创建、购票、取消和订单查询接口仅供本机开发演示，尚无认证和权限控制。** 服务默认绑定 `127.0.0.1`；不要将其公开到外网。请求中的 userId 不是可信身份。
+**尚无认证体系，默认拒绝购票、取消和敏感订单查询。** 仅集成测试通过服务端测试 fixture 注入身份；这不是生产认证。活动和票种管理仍无认证，服务默认绑定 `127.0.0.1`，不要公开到外网。请求中的 userId 不是可信身份；购票必须提供 `Idempotency-Key`，详见 [Phase 4.1 集成](docs/22-purchase-idempotency-integration.md)。
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
@@ -62,7 +62,7 @@ Set-Location backend
 .\mvnw.cmd '-Dtest=CancellationIT' test
 ```
 
-测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；每项测试使用独立事务并回滚测试行。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。
+测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；测试使用独立 fixture 和事务；Phase 4.1 审计测试有意保留专属样本，其他测试执行各自清理或回滚。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。
 
 ## 目录
 

@@ -18,7 +18,11 @@ public class PurchaseService {
     public PurchaseService(PurchaseRepository purchases, OrderRepository orders) { this.purchases=purchases; this.orders=orders; }
 
     @Transactional(rollbackFor=Exception.class)
-    public OrderResponse purchase(PurchaseRequest request) {
+    public OrderResponse purchase(PurchaseRequest request) { return purchaseInTransaction(request); }
+
+    /** Caller must already hold the transaction; used by the idempotency coordinator. */
+    public OrderResponse purchaseInTransaction(PurchaseRequest request) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Active transaction required");
         long userId=request.userId(), ticketId=request.ticketTypeId();
         if (userId<=0 || ticketId<=0) throw ApiException.badRequest("IDs must be positive");
         if (!purchases.userExists(userId)) throw ApiException.notFound("User not found");

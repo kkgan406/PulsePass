@@ -71,9 +71,10 @@ class ActivityTicketApiIT {
             mvc.perform(post("/api/v1/activities").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
     }
     @Test void paginationAndBounds() throws Exception {
+        int existing=jdbc.queryForObject("SELECT COUNT(*) FROM activities",Integer.class);
         long first=activity(ACTIVITY), second=activity(ACTIVITY.replace("Festival","Another"));
-        mvc.perform(get("/api/v1/activities").param("page","0").param("pageSize","1")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(first));
-        mvc.perform(get("/api/v1/activities").param("page","1").param("pageSize","1")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(second));
+        mvc.perform(get("/api/v1/activities").param("page",Integer.toString(existing)).param("pageSize","1")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(first));
+        mvc.perform(get("/api/v1/activities").param("page",Integer.toString(existing+1)).param("pageSize","1")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(second));
         for(String size : new String[]{"0","101","-1"}) mvc.perform(get("/api/v1/activities").param("pageSize",size)).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/activities").param("page","-1")).andExpect(status().isBadRequest());
     }

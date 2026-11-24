@@ -1,5 +1,7 @@
 # 订单取消（仅本地演示）
 
+> Phase 4.1 更新：订单写入和查询默认拒绝未认证访问；购票还要求幂等键。以下是 Phase 1 本地演示的历史描述，当前契约与限制见 [Phase 4.1 集成](22-purchase-idempotency-integration.md)。
+
 `POST /api/v1/orders/{id}/cancel`，请求 `{"userId":1001}`。ID 为正的 Java long。首次成功返回 200 和状态为 `CANCELLED` 的订单；参数错误 400，订单不存在 404，用户 ID 不匹配 403 `ORDER_FORBIDDEN`，重复取消 409 `ORDER_ALREADY_CANCELLED`，活动已开始 409 `CANCELLATION_DEADLINE_PASSED`，状态或关联冲突 409 `ORDER_STATE_CONFLICT`，数据库或库存异常返回安全的 500。
 
 客户端 `userId` 只是演示匹配，不是身份认证。服务默认监听本机，不得将无认证的购票、取消、订单查询公开；正式系统必须从认证上下文确定身份并授权。
