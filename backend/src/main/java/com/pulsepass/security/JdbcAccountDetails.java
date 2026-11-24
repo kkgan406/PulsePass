@@ -15,7 +15,7 @@ public class JdbcAccountDetails implements UserDetailsService {
         if(rows.isEmpty())throw new UsernameNotFoundException("Invalid credentials");
         return rows.getFirst();
     }
-    boolean stillCurrent(AccountPrincipal principal) {
+    public boolean stillCurrent(AccountPrincipal principal) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_credentials WHERE user_id=? AND username=? AND enabled=1 AND role=? AND auth_version=?)",Boolean.class,principal.userId(),principal.getUsername(),principal.role(),principal.version()));
     }
 }

@@ -1,0 +1,117 @@
+package com.pulsepass.agent;
+
+import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+
+/** Fixed observations only. No caller-supplied SQL, table names or meter names. */
+public final class OperationalDiagnosticService {
+    private final DataSource business;
+    private final DataSource orders;
+    private final MeterRegistry meters;
+    public OperationalDiagnosticService(DataSource business, DataSource orders, MeterRegistry meters) {
+        this.business = business; this.orders = orders; this.meters = meters;
+    }
+    private ToolResult result(String name, ToolStatus status, String source, String scope, Object data, List<String> limits) {
+        return new ToolResult(UUID.randomUUID(), name, status, Instant.now(), source, scope, data, limits, null);
+    }
+    public ToolResult health(ToolContext context) {
+        context.requireTimeRemaining();
+        if (business == null) return result("get_system_health", ToolStatus.UNAVAILABLE, "business_mysql_health_indicator", "current_snapshot", null, List.of("Business data source is unavailable."));
+        try (Connection connection = business.getConnection()) {
+            context.requireTimeRemaining();
+            String status = connection.isValid(1) ? "UP" : "DOWN";
+            return result("get_system_health", ToolStatus.OK, "business_mysql_health_indicator", "current_snapshot",
+                    Map.of("application", "UP", "mysql", status), List.of("Only the formal MySQL dependency is checked."));
+        } catch (SQLException e) {
+            return result("get_system_health", ToolStatus.OK, "business_mysql_connection_check", "current_snapshot",
+                    Map.of("application", "UP", "mysql", "DOWN"), List.of("Connection check failed; detailed exception withheld."));
+        }
+    }
+    public ToolResult purchases(ToolContext context) {
+        context.requireTimeRemaining();
+        Map<String, Double> data = new LinkedHashMap<>();
+        int available = 0;
+        for (String name : List.of("created", "replay", "sold_out", "active_order", "key_conflict", "unknown", "recovered")) {
+            var counter = meters.find("pulsepass.purchase.results").tag("result", name).counter();
+            Double value = counter == null || !Double.isFinite(counter.count()) ? null : counter.count();
+            data.put(name, value); if (value != null) available++;
+        }
+        ToolStatus status = available == 0 ? ToolStatus.UNAVAILABLE : available == data.size() ? ToolStatus.OK : ToolStatus.PARTIAL;
+        return result("get_purchase_metrics", status, "micrometer:pulsepass.purchase.results", "current_process_since_start", data,
+                List.of("Observations are not order totals or HTTP request counts; categories must not be summed as an order ledger.", "No historical window is available."));
+    }
+    public ToolResult pool(ToolContext context) {
+        context.requireTimeRemaining();
+        String poolName = business instanceof HikariDataSource hikari ? hikari.getPoolName() : null;
+        Map<String, Double> data = new LinkedHashMap<>(); int available = 0;
+        for (String field : List.of("active", "idle", "pending", "max", "total")) {
+            String meter = field.equals("total") ? "hikaricp.connections" : "hikaricp.connections." + field;
+            var gauges = poolName == null ? List.<io.micrometer.core.instrument.Gauge>of() :
+                    new ArrayList<>(meters.find(meter).tag("pool", poolName).gauges());
+            double v = gauges.size() == 1 ? gauges.getFirst().value() : Double.NaN;
+            Double value = Double.isFinite(v) && v >= 0 && v == Math.rint(v) ? v : null;
+            data.put(field, value); if (value != null) available++;
+        }
+        ToolStatus status = available == 0 ? ToolStatus.UNAVAILABLE : available == data.size() ? ToolStatus.OK : ToolStatus.PARTIAL;
+        return result("get_database_pool_metrics", status, "micrometer:hikaricp:" + (poolName == null ? "unidentified" : poolName),
+                "current_snapshot", data, List.of("Gauges are non-atomic instantaneous samples."));
+    }
+    public ToolResult orders(ToolArgumentValidator.Window window, ToolContext context) {
+        context.requireTimeRemaining();
+        if (orders == null) return result("get_order_statistics", ToolStatus.UNAVAILABLE, "readonly_mysql", "created_at_window", null, List.of("Read-only data source not configured."));
+        String sql = "SELECT /*+ MAX_EXECUTION_TIME(1000) */ status, COUNT(*) FROM orders WHERE created_at >= ? AND created_at < ? GROUP BY status";
+        try (Connection c = orders.getConnection()) {
+            context.requireTimeRemaining();
+            try (var statement = c.prepareStatement(sql)) {
+                statement.setQueryTimeout(1);
+                statement.setObject(1, LocalDateTime.ofInstant(window.from(), ZoneOffset.UTC));
+                statement.setObject(2, LocalDateTime.ofInstant(window.to(), ZoneOffset.UTC));
+                context.requireTimeRemaining();
+                Map<String, Long> counts = new LinkedHashMap<>(); counts.put("CONFIRMED", 0L); counts.put("CANCELLED", 0L);
+                try (var rows = statement.executeQuery()) {
+                    while (rows.next()) { String status = rows.getString(1); if (counts.containsKey(status)) counts.put(status, rows.getLong(2)); }
+                }
+                return result("get_order_statistics", ToolStatus.OK, "readonly_mysql:orders", "[from,to) created_at UTC",
+                        Map.of("from", window.from(), "to", window.to(), "currentStatusCounts", counts),
+                        List.of("Current status of orders created in the window; not cancellation events or historical status."));
+            }
+        } catch (SQLException e) {
+            return result("get_order_statistics", ToolStatus.UNAVAILABLE, "readonly_mysql:orders", "created_at_window", null, List.of("Query unavailable."));
+        }
+    }
+    public ToolResult diagnostics(ToolArgumentValidator.Window window, ToolContext context) {
+        List<ToolResult> facts = new ArrayList<>();
+        facts.add(health(context)); facts.add(purchases(context)); facts.add(pool(context)); facts.add(orders(window, context));
+        List<Map<String, Object>> findings = new ArrayList<>();
+        ToolResult health = facts.get(0), purchase = facts.get(1), pool = facts.get(2);
+        if (health.data() instanceof Map<?, ?> m && "DOWN".equals(m.get("mysql"))) findings.add(finding("MYSQL_DOWN", health, "mysql", "DOWN"));
+        if (purchase.data() instanceof Map<?, ?> m) {
+            for (String key : List.of("sold_out", "replay")) if (m.get(key) instanceof Number n && n.doubleValue() > 0)
+                findings.add(finding(key.equals("sold_out") ? "SOLD_OUT_SINCE_START" : "REPLAY_SINCE_START", purchase, key, n));
+        }
+        if (pool.data() instanceof Map<?, ?> m && m.get("active") instanceof Number a && m.get("max") instanceof Number max
+                && m.get("pending") instanceof Number pending && max.doubleValue() > 0 && a.doubleValue() >= max.doubleValue() && pending.doubleValue() > 0)
+            findings.add(finding("POOL_SATURATED_WITH_WAITERS", pool, "active_max_pending", List.of(a, max, pending)));
+        for (ToolResult fact : facts) if (fact.status() != ToolStatus.OK)
+            findings.add(finding("EVIDENCE_INCOMPLETE", fact, "status", fact.status().name()));
+        long usable = facts.stream().filter(f -> f.status() == ToolStatus.OK || f.status() == ToolStatus.PARTIAL).count();
+        ToolStatus status = usable == 0 ? ToolStatus.UNAVAILABLE : facts.stream().allMatch(f -> f.status() == ToolStatus.OK) ? ToolStatus.OK : ToolStatus.PARTIAL;
+        return result("get_operational_diagnostics", status, "shared_readonly_services", "mixed_scopes", Map.of("facts", facts, "findings", findings,
+                "hypotheses", List.of(), "recommendedChecks", List.of("Investigate dependency and pool observations before inferring a cause.")),
+                List.of("Sold-out observations are since process start, not proof of current inventory.", "A pool snapshot does not establish a row-lock cause or sustained degradation."));
+    }
+    private static Map<String,Object> finding(String rule, ToolResult source, String field, Object value) {
+        return Map.of("rule", rule, "executionId", source.executionId(), "source", source.source(), "observedAt", source.observedAt(), "field", field, "value", value);
+    }
+}

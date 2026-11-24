@@ -21,6 +21,8 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.GET,"/api/v1/auth/csrf","/actuator/health","/api/v1/activities","/api/v1/activities/*","/api/v1/activities/*/ticket-types","/api/v1/ticket-types/*").permitAll()
             .requestMatchers(HttpMethod.POST,"/api/v1/auth/login").permitAll()
             .requestMatchers(HttpMethod.GET,"/actuator/metrics/**","/actuator/metrics","/actuator/prometheus","/api/v1/admin/diagnostics/summary").hasRole("ADMIN")
+            .requestMatchers(HttpMethod.GET,"/api/v1/admin/agent/tools").hasRole("ADMIN")
+            .requestMatchers(HttpMethod.POST,"/api/v1/admin/agent/tools/execute").hasRole("ADMIN")
             .requestMatchers(HttpMethod.POST,"/api/v1/activities","/api/v1/activities/*/ticket-types").hasRole("ADMIN")
             .requestMatchers(HttpMethod.POST,"/api/v1/purchases","/api/v1/orders/*/cancel").authenticated()
             .requestMatchers(HttpMethod.GET,"/api/v1/orders/*").authenticated()
