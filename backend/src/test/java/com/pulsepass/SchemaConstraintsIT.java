@@ -109,7 +109,7 @@ class SchemaConstraintsIT {
         assertEquals(1, scalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='orders' AND column_name='active_order_marker' AND extra LIKE '%STORED GENERATED%'"));
         assertEquals(2, scalar("SELECT COUNT(*) FROM information_schema.key_column_usage WHERE constraint_schema=DATABASE() AND constraint_name='fk_order_ticket_activity'"));
         assertEquals(3, scalar("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='orders' AND index_name='uq_order_active' AND non_unique=0"));
-        assertEquals(10, scalar("SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_type='CHECK'"));
+        assertEquals(13, scalar("SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_type='CHECK'"));
     }
 
     @Test void inventoryBoundsAndConditionalDecrement() throws SQLException {

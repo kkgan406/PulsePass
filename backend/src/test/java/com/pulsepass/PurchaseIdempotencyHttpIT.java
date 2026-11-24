@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters=false)
 @Import(TestIdentity.class)
 class PurchaseIdempotencyHttpIT {
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) throws Exception {PurchaseIT.database(registry);}

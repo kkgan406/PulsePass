@@ -4,9 +4,9 @@
 
 ## 当前范围
 
-Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；Phase 4.1 增加受控购票请求幂等和 Flyway 迁移。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。支付、认证、MQ 和 Agent 尚未接入。
+Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；Phase 4.1 增加受控购票请求幂等和 Flyway 迁移。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。Phase 4.2 增加本地 Session 认证与角色授权；支付、MQ 和 Agent 尚未接入。
 
-**尚无认证体系，默认拒绝购票、取消和敏感订单查询。** 仅集成测试通过服务端测试 fixture 注入身份；这不是生产认证。活动和票种管理仍无认证，服务默认绑定 `127.0.0.1`，不要公开到外网。请求中的 userId 不是可信身份；购票必须提供 `Idempotency-Key`，详见 [Phase 4.1 集成](docs/22-purchase-idempotency-integration.md)。
+**本地认证演示不等于生产身份平台。** 订单接口要求登录并检查所有权，活动和票种创建要求 ADMIN；购票必须提供 `Idempotency-Key`。服务默认绑定 `127.0.0.1`，不要公开到外网；安全限制、初始化及 CSRF 契约详见 [Phase 4.2 认证与授权](docs/23-authentication-authorization.md)。
 
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 

@@ -1,5 +1,7 @@
 # Phase 4.1：受控购票幂等集成
 
+> Phase 4.2 更新：本地订单请求现从 Session 认证上下文获取身份，活动和票种写入要求管理员。当前认证契约与安全限制见 [Phase 4.2](23-authentication-authorization.md)。
+
 ## 范围及身份安全
 
 [Phase 4.0-R](21-purchase-idempotency-recovery.md) 在隔离实验中验证了同键竞争、真实提交响应丢失、进程终止、1213/1205 及跨进程重放；结论是 PASS WITH LIMITATIONS，不是生产就绪。本阶段使用正式 users、orders、inventories、售票窗口和取消代码，接入正式 controller；隔离实验不进入生产交易路径。正式订单的 `uq_order_active` 保证同用户同活动最多一笔 CONFIRMED，不能替代请求幂等。
