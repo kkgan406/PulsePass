@@ -31,6 +31,7 @@ class PurchaseIdempotencyHttpIT {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired io.micrometer.core.instrument.MeterRegistry meters;
+    @Autowired com.pulsepass.agent.OperationalDiagnosticService agentMetrics;
     @SpyBean OrderRepository orders;
     @SpyBean org.springframework.transaction.PlatformTransactionManager transactions;
     @SpyBean javax.sql.DataSource dataSource;
@@ -131,6 +132,10 @@ class PurchaseIdempotencyHttpIT {
                 assertEquals(createdBefore,meters.get("pulsepass.purchase.results").tag("result","created").counter().count());
                 if(before)assertEquals(unknownBefore+1,meters.get("pulsepass.purchase.results").tag("result","unknown").counter().count());
                 else assertEquals(recoveredBefore+1,meters.get("pulsepass.purchase.results").tag("result","recovered").counter().count());
+                var agentResult=agentMetrics.purchases(new com.pulsepass.agent.ToolContext(UUID.randomUUID(),null,System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(2)));
+                var agentValues=(java.util.Map<?,?>)agentResult.data();
+                for(String metric:List.of("unknown","recovered"))assertEquals(meters.get("pulsepass.purchase.results").tag("result",metric).counter().count(),agentValues.get(metric));
+                System.out.printf("PHASE50R1 PROXY_TOOL before_commit=%s unknown=%.0f recovered=%.0f%n",before,agentValues.get("unknown"),agentValues.get("recovered"));
                 System.out.printf("PHASE44 PROXY_METRIC before_commit=%s created_delta=0 outcome=%s%n",before,before?"unknown":"recovered");
                 if(before) {
                     try(var c=java.sql.DriverManager.getConnection(System.getenv("TEST_DB_URL"),System.getenv("TEST_DB_USERNAME"),System.getenv("TEST_DB_PASSWORD"))) {

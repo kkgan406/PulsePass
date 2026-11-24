@@ -48,17 +48,35 @@ class OperationalDiagnosticServiceTest {
         Gauge.builder("hikaricp.connections.active", () -> 2).tag("pool", "business").register(registry);
         Gauge.builder("hikaricp.connections.max", () -> 2).tag("pool", "business").register(registry);
         Gauge.builder("hikaricp.connections.pending", () -> 1).tag("pool", "business").register(registry);
-        var result = new OperationalDiagnosticService(business, null, registry).diagnostics(
+        var result = new OperationalDiagnosticService(business, business, registry).diagnostics(
                 new ToolArgumentValidator.Window(Instant.EPOCH, Instant.EPOCH.plusSeconds(1)), context());
         assertEquals(ToolStatus.PARTIAL, result.status());
         var data = (Map<?, ?>) result.data();
         var findings = (List<?>) data.get("findings");
         var rules = findings.stream().map(x -> ((Map<?, ?>) x).get("rule")).toList();
-        assertTrue(rules.containsAll(List.of("MYSQL_DOWN", "SOLD_OUT_SINCE_START", "REPLAY_SINCE_START", "POOL_SATURATED_WITH_WAITERS", "EVIDENCE_INCOMPLETE")));
+        assertTrue(rules.containsAll(List.of("SOLD_OUT_SINCE_START", "REPLAY_SINCE_START", "POOL_SATURATED_WITH_WAITERS", "EVIDENCE_INCOMPLETE")));
         for (Object f : findings) {
             var finding = (Map<?, ?>) f;
             assertNotNull(finding.get("executionId")); assertNotNull(finding.get("source")); assertNotNull(finding.get("observedAt")); assertNotNull(finding.get("value"));
         }
         assertTrue(((List<?>) data.get("hypotheses")).isEmpty());
+    }
+    @Test void noSourcesProduceUnavailableRatherThanInventedFacts(){
+        var registry=new SimpleMeterRegistry();
+        var result=new OperationalDiagnosticService(null,null,registry).diagnostics(new ToolArgumentValidator.Window(Instant.EPOCH,Instant.EPOCH.plusSeconds(1)),context());
+        assertEquals(ToolStatus.UNAVAILABLE,result.status());var data=(Map<?,?>)result.data();
+        for(Object fact:(List<?>)data.get("facts"))assertEquals(ToolStatus.UNAVAILABLE,((ToolResult)fact).status());
+    }
+    @Test void normalAndDownRulesUseObservedEvidence()throws Exception{
+        var meters=new SimpleMeterRegistry();for(String n:List.of("created","replay","sold_out","active_order","key_conflict","unknown","recovered"))meters.counter("pulsepass.purchase.results","result",n);
+        var business=mock(HikariDataSource.class);when(business.getPoolName()).thenReturn("business");
+        for(String field:List.of("active","idle","pending","max","total"))Gauge.builder(field.equals("total")?"hikaricp.connections":"hikaricp.connections."+field,()->field.equals("max")?5.0:0.0).tag("pool","business").register(meters);
+        var db=mock(DataSource.class);var connection=mock(java.sql.Connection.class);var statement=mock(java.sql.PreparedStatement.class);var rows=mock(java.sql.ResultSet.class);
+        when(db.getConnection()).thenReturn(connection);when(connection.isValid(1)).thenReturn(true,false);when(connection.prepareStatement(anyString())).thenReturn(statement);when(statement.executeQuery()).thenReturn(rows);
+        var service=new OperationalDiagnosticService(business,db,meters);var window=new ToolArgumentValidator.Window(Instant.EPOCH,Instant.EPOCH.plusSeconds(1));
+        var ok=service.diagnostics(window,context());assertEquals(ToolStatus.OK,ok.status());assertTrue(((List<?>)((Map<?,?>)ok.data()).get("findings")).isEmpty());
+        var down=service.diagnostics(window,context());assertEquals(ToolStatus.OK,down.status());
+        var findings=(List<?>)((Map<?,?>)down.data()).get("findings");var finding=(Map<?,?>)findings.getFirst();
+        assertEquals("MYSQL_DOWN",finding.get("rule"));assertEquals("DOWN",finding.get("value"));assertNotNull(finding.get("executionId"));assertNotNull(finding.get("observedAt"));assertNotNull(finding.get("source"));
     }
 }

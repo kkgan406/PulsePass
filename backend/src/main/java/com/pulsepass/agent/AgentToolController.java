@@ -18,13 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public final class AgentToolController {
-    private static final int REQUEST_LIMIT = 8192, RESPONSE_LIMIT = 16384;
+    private final int requestLimit, responseLimit;
     private final ToolRegistry registry;
     private final ToolExecutor executor;
     private final JdbcAccountDetails accounts;
     private final ObjectMapper mapper;
-    public AgentToolController(ToolRegistry registry, ToolExecutor executor, JdbcAccountDetails accounts, ObjectMapper mapper) {
+    public AgentToolController(ToolRegistry registry, ToolExecutor executor, JdbcAccountDetails accounts, ObjectMapper mapper, AgentToolProperties properties) {
         this.registry = registry; this.executor = executor; this.accounts = accounts;
+        this.requestLimit = properties.maxRequestBytes(); this.responseLimit = properties.maxResponseBytes();
         this.mapper = mapper.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
     @GetMapping(value = "/api/v1/admin/agent/tools", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -35,8 +36,8 @@ public final class AgentToolController {
     @PostMapping(value = "/api/v1/admin/agent/tools/execute", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<byte[]> execute(HttpServletRequest request) throws IOException {
         if (!AgentToolConfiguration.authorized(accounts)) return response(403, Map.of("errorCode", "FORBIDDEN"));
-        byte[] body = request.getInputStream().readNBytes(REQUEST_LIMIT + 1);
-        if (body.length > REQUEST_LIMIT) return response(413, Map.of("errorCode", "REQUEST_TOO_LARGE"));
+        byte[] body = request.getInputStream().readNBytes(requestLimit + 1);
+        if (body.length > requestLimit) return response(413, Map.of("errorCode", "REQUEST_TOO_LARGE"));
         try {
             JsonNode root = mapper.readTree(body);
             ToolArgumentValidator.objectWithFields(root, Set.of("tool", "arguments"));
@@ -53,7 +54,7 @@ public final class AgentToolController {
     }
     private ResponseEntity<byte[]> response(int status, Object value) throws IOException {
         byte[] bytes = mapper.writeValueAsBytes(value);
-        if (bytes.length > RESPONSE_LIMIT) { status = 500; bytes = mapper.writeValueAsBytes(Map.of("errorCode", "RESPONSE_TOO_LARGE")); }
+        if (bytes.length > responseLimit) { status = 500; bytes = mapper.writeValueAsBytes(Map.of("errorCode", "RESPONSE_TOO_LARGE")); }
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(bytes);
     }
 }

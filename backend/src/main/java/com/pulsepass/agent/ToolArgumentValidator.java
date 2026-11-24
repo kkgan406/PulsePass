@@ -17,13 +17,16 @@ public final class ToolArgumentValidator {
     }
     public static void empty(JsonNode node) { objectWithFields(node, Set.of()); }
     public static Window window(JsonNode node) {
+        return window(node, Duration.ofHours(24));
+    }
+    public static Window window(JsonNode node, Duration maxWindow) {
         objectWithFields(node, Set.of("from", "to"));
         if (!node.hasNonNull("from") || !node.get("from").isTextual()
                 || !node.hasNonNull("to") || !node.get("to").isTextual()) throw new IllegalArgumentException("Expected timestamps");
         try {
             Instant from = Instant.parse(node.get("from").textValue());
             Instant to = Instant.parse(node.get("to").textValue());
-            if (!from.isBefore(to) || Duration.between(from, to).compareTo(Duration.ofHours(24)) > 0)
+            if (!from.isBefore(to) || Duration.between(from, to).compareTo(maxWindow) > 0)
                 throw new IllegalArgumentException("Invalid window");
             return new Window(from, to);
         } catch (DateTimeParseException | ArithmeticException e) { throw new IllegalArgumentException("Invalid timestamp"); }

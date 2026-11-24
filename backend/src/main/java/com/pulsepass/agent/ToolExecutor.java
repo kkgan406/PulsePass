@@ -39,7 +39,7 @@ public final class ToolExecutor implements AutoCloseable {
     public ToolResult execute(String name, JsonNode arguments, String correlationId) {
         if (correlationId != null && !correlationId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}")) correlationId = null;
         long started = System.nanoTime();
-        ToolResult result = executeInternal(name, arguments, correlationId);
+        ToolResult result = executeInternal(name, arguments, correlationId, started);
         long elapsed = System.nanoTime() - started;
         String safeName = ToolRegistry.ALLOWED.contains(result.tool()) ? result.tool() : "unknown";
         try {
@@ -52,7 +52,7 @@ public final class ToolExecutor implements AutoCloseable {
         } catch (RuntimeException ignored) { /* Observability must not change execution. */ }
         return result;
     }
-    private ToolResult executeInternal(String name, JsonNode arguments, String correlationId) {
+    private ToolResult executeInternal(String name, JsonNode arguments, String correlationId, long started) {
         UUID id = UUID.randomUUID();
         if (!authorized.getAsBoolean()) return ToolResult.error(id, "unknown", ToolStatus.FORBIDDEN, "FORBIDDEN");
         AgentTool<?> tool = registry.find(name);
@@ -61,8 +61,9 @@ public final class ToolExecutor implements AutoCloseable {
         try { parsed = tool.parseArguments(arguments); }
         catch (IllegalArgumentException e) { return ToolResult.error(id, name, ToolStatus.INVALID_ARGUMENT, "INVALID_ARGUMENT"); }
         Duration timeout = tool.definition().timeout();
-        long deadline = System.nanoTime() + timeout.toNanos();
+        long deadline = started + timeout.toNanos();
         ToolContext context = new ToolContext(id, correlationId, deadline);
+        if (context.expired()) return ToolResult.error(id, name, ToolStatus.TIMEOUT, "TIMEOUT");
         Future<ToolResult> future;
         try {
             future = workers.submit(() -> {
@@ -76,12 +77,23 @@ public final class ToolExecutor implements AutoCloseable {
         } catch (TimeoutException e) {
             future.cancel(true);
             workers.remove((Runnable) future);
+            ToolResult snapshot = context.evidenceSnapshot();
+            if (snapshot != null && name.equals("get_operational_diagnostics")) return new ToolResult(id, name, snapshot.status(),
+                    snapshot.observedAt(), snapshot.source(), snapshot.scope(), snapshot.data(), snapshot.limitations(), "TIMEOUT");
             return ToolResult.error(id, name, ToolStatus.TIMEOUT, "TIMEOUT");
         } catch (InterruptedException e) {
             future.cancel(true); workers.remove((Runnable) future); Thread.currentThread().interrupt();
             return ToolResult.error(id, name, ToolStatus.ERROR, "INTERRUPTED");
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof ToolDeadlineException) return ToolResult.error(id, name, ToolStatus.TIMEOUT, "TIMEOUT");
+            if (e.getCause() instanceof ToolDeadlineException) {
+                ToolResult snapshot = context.evidenceSnapshot();
+                if (snapshot != null && name.equals("get_operational_diagnostics")) return new ToolResult(id, name, snapshot.status(),
+                        snapshot.observedAt(), snapshot.source(), snapshot.scope(), snapshot.data(), snapshot.limitations(), "TIMEOUT");
+                return ToolResult.error(id, name, ToolStatus.TIMEOUT, "TIMEOUT");
+            }
+            ToolResult snapshot = context.evidenceSnapshot();
+            if (snapshot != null && name.equals("get_operational_diagnostics")) return new ToolResult(id, name, snapshot.status(),
+                    snapshot.observedAt(), snapshot.source(), snapshot.scope(), snapshot.data(), snapshot.limitations(), "EXECUTION_ERROR");
             return ToolResult.error(id, name, ToolStatus.ERROR, "EXECUTION_ERROR");
         }
     }

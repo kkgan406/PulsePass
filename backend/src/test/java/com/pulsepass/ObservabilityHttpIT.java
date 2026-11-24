@@ -112,6 +112,67 @@ class ObservabilityHttpIT {
             assertEquals(1,scalar("SELECT COUNT(*) FROM orders WHERE activity_id=? AND status='CONFIRMED'",f.activity()));System.out.printf("PHASE44 RESTART first_pid=%d first_exit=%d second_pid=%d process_counter=1_to_0 db_orders=1%n",pid,first.exitValue(),second.pid());
         } finally {if(first!=null&&first.isAlive()){first.destroyForcibly();first.waitFor(10,TimeUnit.SECONDS);}if(second!=null&&second.isAlive()){second.destroyForcibly();second.waitFor(10,TimeUnit.SECONDS);}}
     }
+    @Test void agentMetricsAreIsolatedAcrossTwoJvmsAndRestart() throws Exception {
+        Fixture f=fixture(3); int portA,portB;
+        try(var a=new java.net.ServerSocket(0,1,java.net.InetAddress.getLoopbackAddress());var b=new java.net.ServerSocket(0,1,java.net.InetAddress.getLoopbackAddress())){portA=a.getLocalPort();portB=b.getLocalPort();}
+        Process first=null,second=null,restarted=null;
+        try {
+            first=AuthenticationHttpIT.startChild(portA);second=AuthenticationHttpIT.startChild(portB);
+            AuthenticationHttpIT.awaitHealth(first,portA);AuthenticationHttpIT.awaitHealth(second,portB);
+            var buyerA=new Client(portA);var buyerB=new Client(portB);assertEquals(204,buyerA.login(userName,password));assertEquals(204,buyerB.login(otherName,password));
+            String keyA=UUID.randomUUID().toString(),keyB=UUID.randomUUID().toString(),tokenA=buyerA.csrf(),tokenB=buyerB.csrf();
+            assertEquals(201,buyerA.buy(user,f.ticket(),keyA,tokenA).statusCode());assertEquals(201,buyerA.buy(user,f.ticket(),keyA,tokenA).statusCode());
+            assertEquals(201,buyerB.buy(other,f.ticket(),keyB,tokenB).statusCode());
+            var adminA=new Client(portA);var adminB=new Client(portB);assertEquals(204,adminA.login(adminName,password));assertEquals(204,adminB.login(adminName,password));
+            JsonNode a=agentPurchase(adminA),b=agentPurchase(adminB);
+            assertEquals(1.0,a.path("data").path("created").asDouble());assertEquals(1.0,a.path("data").path("replay").asDouble());
+            assertEquals(1.0,b.path("data").path("created").asDouble());assertEquals(0.0,b.path("data").path("replay").asDouble());
+            long pidA=first.pid(),pidB=second.pid();first.destroyForcibly();assertTrue(first.waitFor(15,TimeUnit.SECONDS));
+            restarted=AuthenticationHttpIT.startChild(portA);AuthenticationHttpIT.awaitHealth(restarted,portA);var fresh=new Client(portA);assertEquals(204,fresh.login(adminName,password));
+            assertEquals(0.0,agentPurchase(fresh).path("data").path("created").asDouble());assertEquals(1.0,agentPurchase(adminB).path("data").path("created").asDouble());
+            assertEquals(2,scalar("SELECT COUNT(*) FROM orders WHERE activity_id=? AND status='CONFIRMED'",f.activity()));
+            System.out.printf("PHASE50R JVM a_pid=%d b_pid=%d restart_pid=%d a_created=1_to_0 a_replay=1 b_created=1 b_replay=0 db_orders=2%n",pidA,pidB,restarted.pid());
+        } finally {for(Process p:new Process[]{first,second,restarted})if(p!=null&&p.isAlive()){p.destroyForcibly();p.waitFor(10,TimeUnit.SECONDS);}}
+    }
+    private JsonNode agentPurchase(Client client)throws Exception{
+        var response=client.request("POST","/api/v1/admin/agent/tools/execute","{\"tool\":\"get_purchase_metrics\",\"arguments\":{}}",client.csrf(),null,null);
+        assertEquals(200,response.statusCode());return json.readTree(response.body());
+    }
+    @Test @org.springframework.test.annotation.DirtiesContext(methodMode=org.springframework.test.annotation.DirtiesContext.MethodMode.AFTER_METHOD)
+    void agentPurchaseCountersMatchRealHttpOutcomes() throws Exception {
+        Fixture f=fixture(1); long another=insert("INSERT INTO ticket_types(activity_id,name,price,status) VALUES (?,?,222.00,'ON_SALE')",f.activity(),UUID.randomUUID().toString());
+        jdbc.update("INSERT INTO inventories(ticket_type_id,total,available) VALUES (?,1,1)",another);
+        var buyer=client();var otherBuyer=client();var operator=client();
+        assertEquals(204,buyer.login(userName,password));assertEquals(204,otherBuyer.login(otherName,password));assertEquals(204,operator.login(adminName,password));
+        String csrf=buyer.csrf(),otherCsrf=otherBuyer.csrf(),key=UUID.randomUUID().toString();
+        var baseline=agentPurchase(operator); assertEquals("current_process_since_start",baseline.path("scope").asText());
+        assertEquals("micrometer:pulsepass.purchase.results",baseline.path("source").asText());assertNotNull(java.time.Instant.parse(baseline.path("observedAt").asText()));
+        assertTrue(baseline.path("limitations").toString().contains("No historical window"));assertFalse(baseline.path("data").has("p95"));assertFalse(baseline.path("data").has("rate"));
+        var created=buyer.buy(user,f.ticket(),key,csrf);assertEquals(201,created.statusCode());
+        var after=agentPurchase(operator);verifyDelta("created",baseline,after,"created",1,201);baseline=after;
+        var replay=buyer.buy(user,f.ticket(),key,csrf);assertEquals(201,replay.statusCode());assertEquals(created.body(),replay.body());
+        after=agentPurchase(operator);verifyDelta("replay",baseline,after,"replay",1,201);assertEquals(baseline.path("data").path("created"),after.path("data").path("created"));baseline=after;
+        var conflict=buyer.buy(user,another,key,csrf);assertEquals(409,conflict.statusCode());assertEquals("Idempotency key parameters differ",json.readTree(conflict.body()).path("error").asText());
+        after=agentPurchase(operator);verifyDelta("key_conflict",baseline,after,"key_conflict",1,409);baseline=after;
+        var active=buyer.buy(user,f.ticket(),UUID.randomUUID().toString(),csrf);assertEquals(409,active.statusCode());assertEquals("Active order already exists",json.readTree(active.body()).path("error").asText());
+        after=agentPurchase(operator);verifyDelta("active_order",baseline,after,"active_order",1,409);baseline=after;
+        var sold=otherBuyer.buy(other,f.ticket(),UUID.randomUUID().toString(),otherCsrf);assertEquals(409,sold.statusCode());assertEquals("Sold out",json.readTree(sold.body()).path("error").asText());
+        after=agentPurchase(operator);verifyDelta("sold_out",baseline,after,"sold_out",1,409);
+        assertEquals(1,scalar("SELECT COUNT(*) FROM orders WHERE activity_id=? AND status='CONFIRMED'",f.activity()));
+        assertEquals(0,scalar("SELECT available FROM inventories WHERE ticket_type_id=?",f.ticket()));
+        for(String name:List.of("unknown","recovered")) assertEquals(meters.find("pulsepass.purchase.results").tag("result",name).counter().count(),after.path("data").path(name).asDouble());
+        String diag="{\"tool\":\"get_operational_diagnostics\",\"arguments\":{\"from\":\"2026-01-01T00:00:00Z\",\"to\":\"2026-01-01T01:00:00Z\"}}";
+        var result=operator.request("POST","/api/v1/admin/agent/tools/execute",diag,operator.csrf(),null,null);assertEquals(200,result.statusCode());
+        var diagnosis=json.readTree(result.body()).path("data");var findings=diagnosis.path("findings");var evidence=new HashMap<String,JsonNode>();
+        for(var fact:diagnosis.path("facts"))evidence.put(fact.path("executionId").asText(),fact);
+        Set<String> rules=new HashSet<>(); for(var finding:findings){rules.add(finding.path("rule").asText());var fact=evidence.get(finding.path("executionId").asText());assertNotNull(fact);assertEquals(fact.path("source"),finding.path("source"));assertEquals(fact.path("observedAt"),finding.path("observedAt"));assertFalse(finding.path("value").isMissingNode());
+            if(List.of("sold_out","replay").contains(finding.path("field").asText()))assertEquals(fact.path("data").path(finding.path("field").asText()),finding.path("value"));}
+        assertTrue(rules.containsAll(List.of("SOLD_OUT_SINCE_START","REPLAY_SINCE_START")));
+    }
+    private void verifyDelta(String scenario,JsonNode before,JsonNode after,String field,int expected,int http){
+        double b=before.path("data").path(field).asDouble(),a=after.path("data").path(field).asDouble();assertEquals(expected,a-b);
+        System.out.printf("PHASE50R1 COUNTER scenario=%s http=%d field=%s before=%.0f after=%.0f delta=%.0f expected=%d%n",scenario,http,field,b,a,a-b,expected);
+    }
     @Test void unavailableMetricsAreNotFabricated() {
         var empty=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();var health=org.mockito.Mockito.mock(org.springframework.boot.actuate.health.HealthEndpoint.class);
         org.mockito.Mockito.when(health.health()).thenReturn(org.springframework.boot.actuate.health.Health.up().build());
