@@ -1,0 +1,21 @@
+name: pulsepass-phase43-mq
+services:
+  rabbitmq:
+    image: rabbitmq:3.13.7-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${PHASE43_RABBIT_USER:?Set PHASE43_RABBIT_USER}
+      RABBITMQ_DEFAULT_PASS: ${PHASE43_RABBIT_PASSWORD:?Set PHASE43_RABBIT_PASSWORD}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    ports:
+      - "127.0.0.1:${PHASE43_AMQP_PORT:-5673}:5672"
+      - "127.0.0.1:${PHASE43_MANAGEMENT_PORT:-15673}:15672"
+    volumes:
+      - phase43_rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 25s
+volumes:
+  phase43_rabbit_data:
