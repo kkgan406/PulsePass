@@ -3,6 +3,9 @@ package com.pulsepass.order;
 import com.pulsepass.common.ApiException;
 import com.pulsepass.security.IdentityConfiguration;
 import com.pulsepass.security.TrustedIdentity;
+import com.pulsepass.observability.OperationalMetrics;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
@@ -12,7 +15,8 @@ public class OrderController {
     private final OrderRepository orders;
     private final CancellationService cancellations;
     private final TrustedIdentity identity;
-    public OrderController(OrderRepository orders, CancellationService cancellations, TrustedIdentity identity) { this.orders=orders; this.cancellations=cancellations;this.identity=identity; }
+    private final OperationalMetrics metrics;
+    public OrderController(OrderRepository orders, CancellationService cancellations, TrustedIdentity identity, OperationalMetrics metrics) { this.orders=orders; this.cancellations=cancellations;this.identity=identity;this.metrics=metrics; }
     @GetMapping("/api/v1/orders/{id}")
     public OrderResponse get(@PathVariable long id) {
         long user=IdentityConfiguration.require(identity);
@@ -23,8 +27,23 @@ public class OrderController {
     }
     @PostMapping("/api/v1/orders/{id}/cancel")
     public OrderResponse cancel(@PathVariable long id, @Valid @RequestBody CancelRequest input) {
-        long user=IdentityConfiguration.require(identity);
-        if(input.userId()!=user) throw new ApiException(HttpStatus.FORBIDDEN,"ORDER_FORBIDDEN");
-        return cancellations.cancel(id,user);
+        try {
+            long user=IdentityConfiguration.require(identity);
+            if(input.userId()!=user) throw new ApiException(HttpStatus.FORBIDDEN,"ORDER_FORBIDDEN");
+            var result=cancellations.cancel(id,user);
+            metrics.cancellation(OperationalMetrics.Cancellation.SUCCESS);return result;
+        } catch(ApiException e) {
+            var result=switch(e.getMessage()) {
+                case "ORDER_FORBIDDEN" -> OperationalMetrics.Cancellation.FORBIDDEN;
+                case "ORDER_ALREADY_CANCELLED" -> OperationalMetrics.Cancellation.ALREADY_CANCELLED;
+                case "Order not found" -> OperationalMetrics.Cancellation.NOT_FOUND;
+                default -> OperationalMetrics.Cancellation.OTHER;
+            };
+            metrics.cancellation(result);throw e;
+        } catch(TransactionException e) {
+            metrics.cancellation(OperationalMetrics.Cancellation.UNKNOWN);metrics.database(OperationalMetrics.Database.OUTCOME_UNCERTAIN);throw e;
+        } catch(DataAccessException e) {
+            metrics.cancellation(OperationalMetrics.Cancellation.DB_ERROR);metrics.database(OperationalMetrics.Database.OTHER_ERROR);throw e;
+        } catch(RuntimeException e) { metrics.cancellation(OperationalMetrics.Cancellation.OTHER);throw e; }
     }
 }

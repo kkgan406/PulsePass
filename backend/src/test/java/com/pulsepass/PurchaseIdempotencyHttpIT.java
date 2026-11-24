@@ -30,6 +30,7 @@ class PurchaseIdempotencyHttpIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
     @SpyBean OrderRepository orders;
     @SpyBean org.springframework.transaction.PlatformTransactionManager transactions;
     @SpyBean javax.sql.DataSource dataSource;
@@ -98,6 +99,7 @@ class PurchaseIdempotencyHttpIT {
         System.out.println("PHASE41 H12 simulated_1213 first_tx_rollback attempts=2");
     }
     @Test void realMysqlLockTimeoutRollsBackAndRetriesOverHttp() throws Exception {
+        double timeoutBefore=meters.get("pulsepass.database.events").tag("kind","lock_timeout_observed").counter().count();double retryBefore=meters.get("pulsepass.database.events").tag("kind","rollback_retry").counter().count();
         long heldTicket=ticket(1);String key=UUID.randomUUID().toString();var calls=new java.util.concurrent.atomic.AtomicInteger();var code=new java.util.concurrent.atomic.AtomicInteger();
         String url=System.getenv("TEST_DB_URL"),name=System.getenv("TEST_DB_USERNAME"),password=System.getenv("TEST_DB_PASSWORD");
         try(var holder=java.sql.DriverManager.getConnection(url,name,password)) {
@@ -111,18 +113,25 @@ class PurchaseIdempotencyHttpIT {
                 }
                 return inv.callRealMethod();
             }).when(orders).insert(org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.any());
-            buy(owner,ticket,key,201);assertEquals(1205,code.get());assertEquals(2,calls.get());assertEquals(1,count("SELECT COUNT(*) FROM purchase_requests WHERE user_id=? AND request_id=?",owner,key));audit(ticket,9,1);audit(heldTicket,1,0);
+            buy(owner,ticket,key,201);assertEquals(1205,code.get());assertEquals(2,calls.get());assertEquals(timeoutBefore+1,meters.get("pulsepass.database.events").tag("kind","lock_timeout_observed").counter().count());assertEquals(retryBefore+1,meters.get("pulsepass.database.events").tag("kind","rollback_retry").counter().count());assertEquals(1,count("SELECT COUNT(*) FROM purchase_requests WHERE user_id=? AND request_id=?",owner,key));audit(ticket,9,1);audit(heldTicket,1,0);
             System.out.printf("PHASE41 H12 real_mysql_errno=%d attempts=%d ticket=%d user=%d key=%s%n",code.get(),calls.get(),ticket,owner,key);
         } finally {org.mockito.Mockito.reset(dataSource,orders);}
     }
     @Test void actualHttpCommitResponseLossAndPreCommitDisconnect() throws Exception {
         for(boolean before:List.of(false,true)) {
+            double createdBefore=meters.get("pulsepass.purchase.results").tag("result","created").counter().count();
+            double unknownBefore=meters.get("pulsepass.purchase.results").tag("result","unknown").counter().count();
+            double recoveredBefore=meters.get("pulsepass.purchase.results").tag("result","recovered").counter().count();
             long u=user(),t=ticket(1);String key=UUID.randomUUID().toString();
             try(var proxy=new com.pulsepass.idempotency.CommitDropProxy(3308,before)) {
                 var route=new java.util.concurrent.atomic.AtomicBoolean(true);
                 String target="jdbc:mysql://127.0.0.1:"+proxy.port()+"/pulsepass_test?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=5000&socketTimeout=10000";
                 org.mockito.Mockito.doAnswer(inv->{if(route.compareAndSet(true,false))return java.sql.DriverManager.getConnection(target,System.getenv("TEST_DB_USERNAME"),System.getenv("TEST_DB_PASSWORD"));return inv.callRealMethod();}).when(dataSource).getConnection();
                 var result=buy(u,t,key,before?503:201);assertTrue(proxy.awaitDrop());assertEquals(!before,proxy.forwarded());org.mockito.Mockito.reset(dataSource);
+                assertEquals(createdBefore,meters.get("pulsepass.purchase.results").tag("result","created").counter().count());
+                if(before)assertEquals(unknownBefore+1,meters.get("pulsepass.purchase.results").tag("result","unknown").counter().count());
+                else assertEquals(recoveredBefore+1,meters.get("pulsepass.purchase.results").tag("result","recovered").counter().count());
+                System.out.printf("PHASE44 PROXY_METRIC before_commit=%s created_delta=0 outcome=%s%n",before,before?"unknown":"recovered");
                 if(before) {
                     try(var c=java.sql.DriverManager.getConnection(System.getenv("TEST_DB_URL"),System.getenv("TEST_DB_USERNAME"),System.getenv("TEST_DB_PASSWORD"))) {
                         c.setAutoCommit(false);try(var p=c.prepareStatement("SELECT user_id FROM purchase_requests WHERE user_id=? AND request_id=? FOR UPDATE")){p.setLong(1,u);p.setString(2,key);try(var rows=p.executeQuery()){assertFalse(rows.next());}}c.rollback();

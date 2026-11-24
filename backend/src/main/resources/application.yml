@@ -22,4 +22,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,metrics,prometheus
+
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  pattern:
+    level: "%5p [corr:%X{correlation_id:-}]"

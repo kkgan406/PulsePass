@@ -8,6 +8,8 @@ Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返�
 
 **本地认证演示不等于生产身份平台。** 订单接口要求登录并检查所有权，活动和票种创建要求 ADMIN；购票必须提供 `Idempotency-Key`。服务默认绑定 `127.0.0.1`，不要公开到外网；安全限制、初始化及 CSRF 契约详见 [Phase 4.2 认证与授权](docs/23-authentication-authorization.md)。
 
+管理员可读取本机诊断摘要和受保护的 Micrometer/Prometheus 格式指标；进程计数不等同数据库权威订单数，未部署 Prometheus 服务。详见 [Phase 4.4 观测与诊断](docs/25-observability-and-diagnostics.md)。
+
 [业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
 
 本机 Phase 2.2 短时 k6 测试中，10/50/100 VU 的 HTTP 请求吞吐分别约为 114.86/163.82/192.88 次/秒，全部为成功购票且数据库审计通过；结果仅供本机基线参考，详见 [性能基线](docs/11-k6-baseline.md)。
