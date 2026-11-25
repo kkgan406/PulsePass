@@ -48,6 +48,8 @@ class LlmClientHttpIT {
             assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(request()).status());
             var first=client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null));
             assertEquals(LlmStatus.OK,first.status());assertNotNull(first.toolCall());assertEquals("call_1",first.toolCall().id());
+            handler=e->reply(e,200,response.replace("\"content\":null","\"content\":\"\"").replace("\"model\":\"stub\"","\"model\":\"stub\",\"system_fingerprint\":\"extension\""));
+            assertEquals(LlmStatus.OK,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
             JsonNode sent=json.readTree(body.get());assertEquals(5,sent.path("tools").size());assertEquals("auto",sent.path("tool_choice").asText());
             handler=e->reply(e,200,VALID);
             var second=client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(first.toolCall(),"{\"status\":\"OK\"}")));
@@ -73,6 +75,41 @@ class LlmClientHttpIT {
                 assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
             }
         }
+    }
+    @Test void deepSeekZeroIndexIsAcceptedAsMetadata() {
+        String response="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_system_health\",\"arguments\":\"{}\"}}]}}]}";
+        var p=new LlmClientProperties(true,base(),"stub","test-only-key",Duration.ofMillis(200),Duration.ofSeconds(2),128,4096,1024,1,8,256,"deepseek");
+        var tools=java.util.stream.IntStream.range(0,5).mapToObj(i->java.util.Map.<String,Object>of("type","function","function",java.util.Map.of("name","test"+i))).toList();
+        handler=e->reply(e,200,response);
+        try(var client=new OpenAiCompatibleLlmClient(p,json,null)) {
+            assertEquals(LlmStatus.OK,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            for(String bad:List.of("\"0\"","-1","1","{}","null","0.0")) {
+                handler=e->reply(e,200,response.replace("\"index\":0","\"index\":"+bad));
+                assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            }
+            for(String bad:List.of(response.replace("\"index\":0,", "").replace("\"name\":\"get_system_health\"","\"index\":0,\"name\":\"get_system_health\""),
+                    response.replace("\"index\":0","\"index\":0,\"execute\":true"),response.replace("\"arguments\":\"{}\"","\"arguments\":{}"),
+                    response.replace("\"tool_calls\":[{", "\"tool_calls\":[{}, {"))) {
+                handler=e->reply(e,200,bad);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            }
+            handler=e->reply(e,200,response);assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(request()).status());
+        }
+        try(var client=new OpenAiCompatibleLlmClient(config(true,base(),Duration.ofSeconds(2),1),json,null)) {
+            handler=e->reply(e,200,response);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+        }
+    }
+    @Test void testFieldNameSinkRequiresExplicitFlag() {
+        String old=System.getProperty("pulsepass.deepseek.test-fields");System.clearProperty("pulsepass.deepseek.test-fields");
+        String response="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"vendor_field\":\"secret-sentinel\",\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_system_health\",\"arguments\":\"{}\"}}]}}]}";
+        var tools=java.util.stream.IntStream.range(0,5).mapToObj(i->java.util.Map.<String,Object>of("type","function","function",java.util.Map.of("name","test"+i))).toList();
+        var p=new LlmClientProperties(true,base(),"stub","test-only-key",Duration.ofMillis(200),Duration.ofSeconds(2),128,4096,1024,1,8,256,"deepseek");var sink=new AtomicReference<String>();
+        var fixed=List.of(new LlmMessage(LlmRole.USER,"Use the get_order_statistics tool to inspect orders created from 2040-01-01T12:00:00Z inclusive to 2040-01-01T13:00:00Z exclusive. Summarize the returned evidence."));
+        try(var client=new OpenAiCompatibleLlmClient(p,json,null,sink::set)) {
+            handler=e->reply(e,200,response);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(fixed,64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());assertNull(sink.get());
+            System.setProperty("pulsepass.deepseek.test-fields","true");assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());assertNull(sink.get());
+            assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(fixed,64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            assertNotNull(sink.get());assertTrue(sink.get().contains("vendor_field"));assertFalse(sink.get().contains("secret-sentinel"));
+        } finally {if(old==null)System.clearProperty("pulsepass.deepseek.test-fields");else System.setProperty("pulsepass.deepseek.test-fields",old);}
     }
     @Test void deepSeekModeIsExplicitAndGenericRequestsStayUnchanged() throws Exception {
         var p=new LlmClientProperties(true,base(),"deepseek-flash","test-only-key",Duration.ofMillis(200),Duration.ofSeconds(2),128,4096,1024,1,8,256,"deepseek");
@@ -147,6 +184,33 @@ class LlmClientHttpIT {
             for(var m:registry.getMeters())for(var tag:m.getId().getTags())assertTrue(List.of("provider","status").contains(tag.getKey()));
             assertEquals(1.0,registry.get("pulsepass.llm.calls").tag("provider","openai_compatible").tag("status","OK").counter().count());
         }finally{root.detachAppender(capture);capture.stop();}
+    }
+    @Test void responseShapeLogNeverContainsUntrustedValues() {
+        String marker="sensitive-"+java.util.UUID.randomUUID();
+        String payload="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\""+marker+"\",\"message\":{\"role\":\"assistant\",\"content\":\""+marker+"\",\"reasoning_content\":\""+marker+"\"}}],\"unknown\":\""+marker+"\"}";
+        var root=(ch.qos.logback.classic.Logger)org.slf4j.LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);var capture=new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();capture.start();root.addAppender(capture);
+        try(var client=new OpenAiCompatibleLlmClient(config(true,base(),Duration.ofSeconds(1),1),json,null)) {
+            handler=e->reply(e,200,payload);assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(request()).status());
+            String call="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\""+marker+"\",\"type\":\"function\",\"function\":{\"name\":\""+marker+"\",\"arguments\":\""+marker+"\"}}]}}]}";
+            var tools=java.util.stream.IntStream.range(0,5).mapToObj(i->java.util.Map.<String,Object>of("type","function","function",java.util.Map.of("name","test"+i))).toList();
+            handler=e->reply(e,200,call);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            String logs=capture.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).collect(java.util.stream.Collectors.joining("\n"));
+            assertTrue(logs.contains("event=llm_response_shape"));assertTrue(logs.contains("UNSUPPORTED_FINISH"));assertFalse(logs.contains(marker));assertFalse(logs.contains("test-only-key"));
+        } finally {root.detachAppender(capture);capture.stop();}
+    }
+    @Test void rejectionReasonsMatchActualClientResults() {
+        var root=(ch.qos.logback.classic.Logger)org.slf4j.LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);var capture=new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();capture.start();root.addAppender(capture);
+        try(var client=new OpenAiCompatibleLlmClient(config(true,base(),Duration.ofSeconds(1),1),json,null)) {
+            var cases=java.util.Map.of("{\"choices\":[],\"choices\":[]}","DUPLICATE_JSON_FIELD",VALID+" {}","TRAILING_JSON_DATA",
+                VALID.replace("\"model\":\"local-stub\"","\"model\":\"local-stub\",\"error\":{}"),"UPSTREAM_ERROR_OBJECT",
+                VALID.replace("\"prompt_tokens\":3","\"prompt_tokens\":-1"),"USAGE_INVALID");
+            for(var entry:cases.entrySet()) {
+                capture.list.clear();handler=e->reply(e,200,entry.getKey());assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(request()).status());
+                assertTrue(capture.list.stream().anyMatch(event->event.getFormattedMessage().contains("reason="+entry.getValue())),entry.getValue());
+                if(entry.getValue().equals("DUPLICATE_JSON_FIELD") || entry.getValue().equals("TRAILING_JSON_DATA"))
+                    assertTrue(capture.list.stream().filter(event->event.getFormattedMessage().contains("event=llm_response_shape")).noneMatch(event->event.getFormattedMessage().contains("choices=")));
+            }
+        } finally {root.detachAppender(capture);capture.stop();}
     }
     @Test void interruptedCallerRetainsInterruptAndCapacityRecovers()throws Exception{
         var entered=new CountDownLatch(1);var release=new CountDownLatch(1);handler=e->{entered.countDown();try{release.await(3,TimeUnit.SECONDS);}catch(InterruptedException ex){Thread.currentThread().interrupt();}reply(e,200,VALID);};

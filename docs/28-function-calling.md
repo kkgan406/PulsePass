@@ -11,3 +11,11 @@ There is no model loop: at most two requests, one executor invocation, and no re
 The real DeepSeek test `DeepSeekToolRoundRealIT` is disabled unless explicitly opted in. It requires separately authorized paid calls, an empty isolated 2040 time window, an actual current test ADMIN, and one synthetic order. A guard allows only the exact specified order-statistics call and verifies aggregate evidence before the second network request. It never runs during the normal regression. Actual evidence and remaining limitations are in [the review](reviews/phase-5.1.2-review.md).
 
 Protocol references: [DeepSeek Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/), [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/), and [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/).
+
+## Phase 5.1.2-S real-provider result
+
+The authorized DeepSeek experiment received HTTP 200 but the client returned INVALID_RESPONSE on the first request. No tool was executed and no second request was sent; the real Function Calling round is not verified. The response body was not retained, so the precise incompatibility is unknown. See [the 5.1.2-S review](reviews/phase-5.1.2-S-review.md).
+
+## Phase 5.1.2-S3 real-provider result
+
+The separately authorized S3 experiment completed a single real DeepSeek tool-calling round with one isolated synthetic order. Its first response contained call-level `index=0`; the bounded DeepSeek-specific compatibility rule accepted it, the existing ToolExecutor returned an aggregate matching isolated SQL, and the second model response correctly explained it. See [the S3 review](reviews/phase-5.1.2-S3-review.md) for actual usage, regression and limits. The unexpected field in the earlier S2 response was not retained and remains unknown.

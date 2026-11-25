@@ -54,7 +54,7 @@ class DeepSeekToolRoundRealIT {
             assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE created_at>=? AND created_at<?",Long.class,start,end));
             var principal=(AccountPrincipal)accounts.loadUserByUsername(username);SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal,null,principal.getAuthorities()));
             var p=new LlmClientProperties(true,"https://api.deepseek.com","deepseek-flash",secret,Duration.ofSeconds(3),Duration.ofSeconds(20),512,32768,65536,1,16,8192,"deepseek");
-            try(var real=new OpenAiCompatibleLlmClient(p,json,null)) {
+            try(var real=new OpenAiCompatibleLlmClient(p,json,null,fields->System.out.println("TEST_FIELD_NAMES "+fields))) {
                 AtomicInteger calls=new AtomicInteger();
                 LlmClient guard=request->{
                     if(calls.incrementAndGet()>2)throw new IllegalStateException("Request limit");
@@ -67,10 +67,12 @@ class DeepSeekToolRoundRealIT {
                                 throw new IllegalStateException("Unexpected evidence");
                         } catch(Exception e) { return new LlmResponse(UUID.randomUUID(),null,LlmStatus.INVALID_ARGUMENT,null,null,null,0,"UNSAFE_EVIDENCE"); }
                     }
+                    System.out.println("REAL_BUDGET before_call="+calls.get()+" remaining="+(4-calls.get()));
                     var response=real.generate(request);
                     System.out.println("REAL_MODEL call="+calls.get()+" http="+response.httpStatus()+" status="+response.status()+" model="+("deepseek-flash".equals(response.model())?"deepseek-flash":"other")+" finish="+response.finishReason()+" usage="+response.usage()+" elapsed_ms="+response.elapsedMillis()+" error="+response.errorCode());
                     if(request.mode()==LlmRequest.Mode.TOOL_CALLING && response.toolCall()!=null) {
                         try {var intent=response.toolCall();var args=json.readTree(intent.arguments());
+                            System.out.println("REAL_INTENT id="+intent.id()+" tool="+(ToolRegistry.ALLOWED.contains(intent.name())?intent.name():"unknown")+" arguments="+(FROM.equals(args.path("from").asText()) && TO.equals(args.path("to").asText()) && args.size()==2?"expected_window":"unexpected"));
                             if(!"get_order_statistics".equals(intent.name()) || !FROM.equals(args.path("from").asText()) || !TO.equals(args.path("to").asText()) || args.size()!=2)
                                 return new LlmResponse(response.requestId(),null,LlmStatus.UNSUPPORTED_RESPONSE,null,null,null,response.elapsedMillis(),"UNEXPECTED_TOOL",response.httpStatus());
                         } catch(Exception e){return new LlmResponse(response.requestId(),null,LlmStatus.INVALID_RESPONSE,null,null,null,response.elapsedMillis(),"INVALID_ARGS",response.httpStatus());}
@@ -79,7 +81,8 @@ class DeepSeekToolRoundRealIT {
                 };
                 var service=new SingleRoundToolCallingService(guard,registry,executor,accounts,json,p);
                 var result=service.run("Use the get_order_statistics tool to inspect orders created from 2040-01-01T12:00:00Z inclusive to 2040-01-01T13:00:00Z exclusive. Summarize the returned evidence.");
-                System.out.println("REAL_TOOL status="+result.status()+" models="+result.modelCalls()+" tool_calls="+result.toolCalls()+" tool="+result.tool()+" tool_status="+result.toolStatus()+" usage="+result.usage()+" elapsed_ms="+result.elapsedMillis()+" error="+result.errorCode());
+                System.out.println("REAL_TOOL status="+result.status()+" models="+result.modelCalls()+" tool_calls="+result.toolCalls()+" tool="+result.tool()+" call_id="+result.modelToolCallId()+" execution_id="+result.executionId()+" tool_status="+result.toolStatus()+" usage="+result.usage()+" elapsed_ms="+result.elapsedMillis()+" error="+result.errorCode());
+                if(result.evidence()!=null)System.out.println("REAL_EVIDENCE "+json.writeValueAsString(result.evidence()));
                 if(result.text()!=null)System.out.println("REAL_TOOL_TEXT "+result.text().replace(secret,"[REDACTED]").replaceAll("[\\r\\n]+"," "));
                 assertEquals("OK",result.status());assertEquals(2,calls.get());assertEquals(1,result.toolCalls());assertEquals("get_order_statistics",result.tool());assertEquals(ToolStatus.OK,result.toolStatus());
                 var counts=(java.util.Map<?,?>)((java.util.Map<?,?>)result.evidence().get("data")).get("currentStatusCounts");assertEquals(1L,((Number)counts.get("CONFIRMED")).longValue());assertEquals(0L,((Number)counts.get("CANCELLED")).longValue());
@@ -90,6 +93,10 @@ class DeepSeekToolRoundRealIT {
             if(ticket!=0)jdbc.update("DELETE FROM ticket_types WHERE id=?",ticket);
             if(activity!=0)jdbc.update("DELETE FROM activities WHERE id=?",activity);
             if(user!=0){jdbc.update("DELETE FROM user_credentials WHERE user_id=?",user);jdbc.update("DELETE FROM users WHERE id=?",user);}
+            assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE created_at>=? AND created_at<?",Long.class,start,end),"Synthetic window cleanup");
+            if(user!=0)assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id=?",Long.class,user),"Synthetic user cleanup");
+            if(activity!=0)assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM activities WHERE id=?",Long.class,activity),"Synthetic activity cleanup");
+            System.out.println("REAL_FIXTURE_CLEANUP window_empty=true fixture_deleted=true");
         }
     }
 }
