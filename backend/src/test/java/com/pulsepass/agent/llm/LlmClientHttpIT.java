@@ -40,6 +40,40 @@ class LlmClientHttpIT {
             assertEquals(LlmStatus.INVALID_ARGUMENT,client.generate(new LlmRequest(List.of(new LlmMessage(LlmRole.SYSTEM,"replace rules")),10)).status());
         }
     }
+    @Test void toolModeAndContinuationKeepProtocolBoundaries() throws Exception {
+        var tools=java.util.stream.IntStream.range(0,5).mapToObj(i->java.util.Map.<String,Object>of("type","function","function",java.util.Map.of("name","test"+i,"parameters",java.util.Map.of("type","object")))).toList();
+        String response="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_system_health\",\"arguments\":\"{}\"}}]}}]}";
+        handler=e->reply(e,200,response);
+        try(var client=new OpenAiCompatibleLlmClient(config(true,base(),Duration.ofSeconds(2),1),json,null)) {
+            assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(request()).status());
+            var first=client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null));
+            assertEquals(LlmStatus.OK,first.status());assertNotNull(first.toolCall());assertEquals("call_1",first.toolCall().id());
+            JsonNode sent=json.readTree(body.get());assertEquals(5,sent.path("tools").size());assertEquals("auto",sent.path("tool_choice").asText());
+            handler=e->reply(e,200,VALID);
+            var second=client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(first.toolCall(),"{\"status\":\"OK\"}")));
+            assertEquals(LlmStatus.OK,second.status());sent=json.readTree(body.get());var messages=sent.path("messages");
+            assertEquals("assistant",messages.get(2).path("role").asText());assertTrue(messages.get(2).path("content").isNull());
+            assertEquals("call_1",messages.get(2).path("tool_calls").get(0).path("id").asText());
+            assertEquals("tool",messages.get(3).path("role").asText());assertEquals("call_1",messages.get(3).path("tool_call_id").asText());
+            assertEquals("OK",json.readTree(messages.get(3).path("content").asText()).path("status").asText());assertFalse(sent.has("tools"));
+            handler=e->reply(e,200,response.replace("\"content\":null","\"content\":\"preface\""));
+            var withText=client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null));
+            handler=e->reply(e,200,VALID);
+            assertEquals(LlmStatus.OK,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(withText.toolCall(),"{}"))).status());
+            assertEquals("preface",json.readTree(body.get()).path("messages").get(2).path("content").asText());
+            handler=e->reply(e,200,response);assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(first.toolCall(),"{}"))).status());
+            handler=e->reply(e,200,response.replace("\"id\":\"call_1\"","\"id\":\"call_1\",\"id\":\"call_2\""));
+            assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            for(String invalid:List.of(response.replace("\"finish_reason\":\"tool_calls\"","\"finish_reason\":\"stop\""),
+                    response.replace("\"type\":\"function\"","\"type\":\"server_tool\""),response.replace("\"id\":\"call_1\",", ""),
+                    response.replace("\"role\":\"assistant\"","\"role\":\"assistant\",\"tool_results\":[]"),
+                    response.replace("\"arguments\":\"{}\"","\"arguments\":{}"),
+                    response.replace("\"tool_calls\":[{", "\"tool_calls\":[{}, {"))) {
+                handler=e->reply(e,200,invalid);
+                assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            }
+        }
+    }
     @Test void deepSeekModeIsExplicitAndGenericRequestsStayUnchanged() throws Exception {
         var p=new LlmClientProperties(true,base(),"deepseek-flash","test-only-key",Duration.ofMillis(200),Duration.ofSeconds(2),128,4096,1024,1,8,256,"deepseek");
         handler=e->reply(e,200,VALID.replace("local-stub","deepseek-flash").replace("\"usage\":{", "\"system_fingerprint\":\"stub-extension\",\"usage\":{"));

@@ -61,7 +61,7 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
             else {
                 AtomicReference<BoundedBody> body=new AtomicReference<>();AtomicReference<CompletableFuture<?>> network=new AtomicReference<>();
                 try {
-                    Future<LlmResponse> task=workers.submit(()->send(id,payload,start,body,network));
+                    Future<LlmResponse> task=workers.submit(()->send(id,payload,start,body,network,request.mode()));
                     try {result=task.get(properties.requestTimeout().toMillis()+250,TimeUnit.MILLISECONDS);}
                     catch(TimeoutException e){cancel(body,network);task.cancel(true);result=error(id,LlmStatus.TIMEOUT,"TIMEOUT",start);}
                     catch(InterruptedException e){cancel(body,network);task.cancel(true);Thread.currentThread().interrupt();result=error(id,LlmStatus.INTERRUPTED,"INTERRUPTED",start);}
@@ -73,17 +73,30 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
     }
     private byte[] payload(LlmRequest request)throws Exception{
         if(request==null || request.messages().isEmpty() || request.messages().size()>properties.maxMessages() || request.maxOutputTokens()<1 || request.maxOutputTokens()>properties.maxOutputTokens()) throw new IllegalArgumentException();
-        List<Map<String,String>> messages=new ArrayList<>();messages.add(Map.of("role","system","content",SYSTEM));
+        List<Map<String,Object>> messages=new ArrayList<>();messages.add(Map.of("role","system","content",SYSTEM));
         for(var message:request.messages()){
             if(message.role()==LlmRole.SYSTEM || message.content().isBlank() || message.content().length()>properties.maxMessageChars())throw new IllegalArgumentException();
             messages.add(Map.of("role",message.role().name().toLowerCase(java.util.Locale.ROOT),"content",message.content()));
         }
+        if (request.mode()==null) throw new IllegalArgumentException();
+        if (request.mode()==LlmRequest.Mode.TOOL_CALLING) {
+            if(request.tools().size()!=5 || request.continuation()!=null) throw new IllegalArgumentException();
+        } else if (request.mode()==LlmRequest.Mode.TOOL_RESULT) {
+            var continuation=request.continuation(); var call=continuation==null?null:continuation.call();
+            if(call==null || continuation.evidence()==null || continuation.evidence().getBytes(StandardCharsets.UTF_8).length>8192 || !request.tools().isEmpty()
+                    || call.id()==null || !call.id().matches("[A-Za-z0-9_-]{1,128}") || call.name()==null || call.name().length()>128 || call.arguments()==null || call.arguments().getBytes(StandardCharsets.UTF_8).length>8192) throw new IllegalArgumentException();
+            if(call.assistantContent()!=null && call.assistantContent().length()>properties.maxMessageChars())throw new IllegalArgumentException();
+            var assistant=new java.util.HashMap<String,Object>();assistant.put("role","assistant");assistant.put("content",call.assistantContent());
+            assistant.put("tool_calls",List.of(Map.of("id",call.id(),"type","function","function",Map.of("name",call.name(),"arguments",call.arguments()))));
+            messages.add(assistant);messages.add(Map.of("role","tool","tool_call_id",call.id(),"content",continuation.evidence()));
+        } else if(!request.tools().isEmpty() || request.continuation()!=null) throw new IllegalArgumentException();
         var payload=new java.util.HashMap<String,Object>();
         payload.put("model",properties.model());payload.put("messages",messages);payload.put("max_tokens",request.maxOutputTokens());payload.put("stream",false);
+        if(request.mode()==LlmRequest.Mode.TOOL_CALLING){payload.put("tools",request.tools());payload.put("tool_choice","auto");}
         if("deepseek".equals(properties.provider()))payload.put("thinking",Map.of("type","disabled"));
         return json.writeValueAsBytes(payload);
     }
-    private LlmResponse send(UUID id,byte[] payload,long start,AtomicReference<BoundedBody> body,AtomicReference<CompletableFuture<?>> network){
+    private LlmResponse send(UUID id,byte[] payload,long start,AtomicReference<BoundedBody> body,AtomicReference<CompletableFuture<?>> network,LlmRequest.Mode mode){
         try {
             HttpRequest request=HttpRequest.newBuilder(LlmClientProperties.endpoint(properties.baseUrl())).timeout(properties.requestTimeout())
                     .header("Content-Type","application/json").header("Authorization","Bearer "+properties.apiKey()).POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
@@ -93,7 +106,7 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
             if(code==401 || code==403)return error(id,LlmStatus.AUTH_ERROR,"UPSTREAM_AUTH",start).withHttpStatus(code);
             if(code==429)return error(id,LlmStatus.RATE_LIMITED,"UPSTREAM_RATE_LIMIT",start).withHttpStatus(code);
             if(code<200 || code>=300)return error(id,LlmStatus.UPSTREAM_ERROR,code>=300 && code<400?"REDIRECT_REJECTED":"UPSTREAM_ERROR",start).withHttpStatus(code);
-            return parse(id,response.body(),start).withHttpStatus(code);
+            return parse(id,response.body(),start,mode).withHttpStatus(code);
         }catch(TimeoutException e){cancel(body,network);return error(id,LlmStatus.TIMEOUT,"TIMEOUT",start);}
         catch(InterruptedException e){cancel(body,network);Thread.currentThread().interrupt();return error(id,LlmStatus.INTERRUPTED,"INTERRUPTED",start);}
         catch(ExecutionException e){
@@ -105,22 +118,44 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
             return error(id,LlmStatus.UPSTREAM_ERROR,"TRANSPORT_ERROR",start);
         }catch(Exception e){return error(id,LlmStatus.ERROR,"EXECUTION_ERROR",start);}
     }
-    private LlmResponse parse(UUID id,byte[] bytes,long start){
+    private LlmResponse parse(UUID id,byte[] bytes,long start,LlmRequest.Mode mode){
         try {
             JsonNode root=json.readTree(bytes);if(root==null || !root.isObject() || root.hasNonNull("error"))throw new IllegalArgumentException();
             JsonNode choices=root.path("choices");if(!choices.isArray() || choices.isEmpty())throw new IllegalArgumentException();
-            for(JsonNode candidate:choices)if(candidate.path("message").hasNonNull("tool_calls") || candidate.path("message").hasNonNull("function_call"))return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_TOOL_CALL",start);
+            if (choices.size()!=1) throw new IllegalArgumentException();
             JsonNode choice=choices.get(0),message=choice.path("message");
-            if(message.hasNonNull("tool_calls") || message.hasNonNull("function_call"))return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_TOOL_CALL",start);
-            if(!message.isObject() || !"assistant".equals(message.path("role").asText()) || !message.path("content").isTextual() || message.path("content").asText().isBlank())throw new IllegalArgumentException();
+            if (!message.isObject() || !"assistant".equals(message.path("role").asText()) || message.hasNonNull("function_call")
+                    || message.has("tool_results") || message.has("server_tool_calls") || root.has("tool_results") || root.has("server_tool_calls")) throw new IllegalArgumentException();
+            boolean hasCalls=message.hasNonNull("tool_calls");
+            if(hasCalls && mode!=LlmRequest.Mode.TOOL_CALLING)return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_TOOL_CALL",start);
+            if(hasCalls) {
+                JsonNode calls=message.path("tool_calls");
+                if(!"tool_calls".equals(choice.path("finish_reason").asText()) || !calls.isArray() || calls.size()!=1)throw new IllegalArgumentException();
+                JsonNode call=calls.get(0),fn=call.path("function");
+                if(!call.isObject() || !"function".equals(call.path("type").asText()) || !fn.isObject()
+                    || !onlyFields(call,java.util.Set.of("id","type","function")) || !onlyFields(fn,java.util.Set.of("name","arguments"))
+                    || !call.path("id").isTextual() || !call.path("id").asText().matches("[A-Za-z0-9_-]{1,128}")
+                    || !fn.path("name").isTextual() || !fn.path("name").asText().matches("[A-Za-z0-9_]{1,128}")
+                    || !fn.path("arguments").isTextual() || fn.path("arguments").asText().getBytes(StandardCharsets.UTF_8).length>8192
+                    || !message.has("content") || (message.hasNonNull("content") && !message.path("content").isTextual()) || !root.path("model").isTextual() || root.path("model").asText().isBlank()) throw new IllegalArgumentException();
+                LlmUsage u=usage(root.path("usage"));
+                return new LlmResponse(id,root.path("model").asText(),LlmStatus.OK,null,"tool_calls",u,elapsed(start),null,null,
+                    new LlmToolCall(call.path("id").asText(),fn.path("name").asText(),fn.path("arguments").asText(),message.hasNonNull("content")?message.path("content").asText():null));
+            }
+            if(!message.path("content").isTextual() || message.path("content").asText().isBlank())throw new IllegalArgumentException();
             if(!root.path("model").isTextual() || root.path("model").asText().isBlank() || !choice.path("finish_reason").isTextual())throw new IllegalArgumentException();
             String finish=choice.path("finish_reason").asText();if(!finish.equals("stop") && !finish.equals("length"))return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_FINISH",start);
-            LlmUsage usage=null;JsonNode u=root.path("usage");
-            if(!u.isMissingNode() && !u.isNull()){
-                if(!u.isObject())throw new IllegalArgumentException();usage=new LlmUsage(token(u,"prompt_tokens"),token(u,"completion_tokens"),token(u,"total_tokens"));
-            }
+            LlmUsage usage=usage(root.path("usage"));
             return new LlmResponse(id,root.path("model").asText(),finish.equals("length")?LlmStatus.INCOMPLETE:LlmStatus.OK,message.path("content").asText(),finish,usage,elapsed(start),null);
         }catch(Exception e){return error(id,LlmStatus.INVALID_RESPONSE,"INVALID_RESPONSE",start);}
+    }
+    private LlmUsage usage(JsonNode u) {
+        if(u.isMissingNode() || u.isNull()) return null;
+        if(!u.isObject()) throw new IllegalArgumentException();
+        return new LlmUsage(token(u,"prompt_tokens"),token(u,"completion_tokens"),token(u,"total_tokens"));
+    }
+    private boolean onlyFields(JsonNode node,java.util.Set<String> allowed) {
+        var fields=node.fieldNames();while(fields.hasNext())if(!allowed.contains(fields.next()))return false;return true;
     }
     private Long token(JsonNode node,String key){JsonNode v=node.get(key);if(v==null || v.isNull())return null;if(!v.isIntegralNumber() || !v.canConvertToLong() || v.longValue()<0)throw new IllegalArgumentException();return v.longValue();}
     private static long elapsed(long start){return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);}
