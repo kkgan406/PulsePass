@@ -220,4 +220,24 @@ class LlmClientHttpIT {
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);LlmStatus next;do{next=client.generate(request()).status();if(next==LlmStatus.BUSY)Thread.sleep(50);}while(next==LlmStatus.BUSY && System.nanoTime()<deadline);assertEquals(LlmStatus.OK,next);
         }finally{release.countDown();}
     }
+
+    @Test void batchModeMustAcceptTwoButSingleModeMustRejectThem() throws Exception {
+        String body="{\"model\":\"stub\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"type\":\"function\",\"function\":{\"name\":\"get_system_health\",\"arguments\":\"{}\"}},{\"index\":1,\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"get_purchase_metrics\",\"arguments\":\"{}\"}}]}}]}";
+        var p=new LlmClientProperties(true,base(),"stub","test-only-key",Duration.ofMillis(200),Duration.ofSeconds(2),128,4096,4096,1,8,256,"deepseek");
+        var tools=java.util.stream.IntStream.range(0,5).mapToObj(n->java.util.Map.<String,Object>of("type","function","function",java.util.Map.of("name","test"+n))).toList();
+        handler=e->reply(e,200,body);
+        try(var client=new OpenAiCompatibleLlmClient(p,json,null)) {
+            assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
+            var mode=LlmRequest.Mode.valueOf("AGENT_BATCH");
+            var result=client.generate(new LlmRequest(request().messages(),64,mode,tools,null));
+            assertEquals(LlmStatus.OK,result.status());
+            var calls=(java.util.List<?>)result.getClass().getMethod("toolCalls").invoke(result);
+            assertEquals(2,calls.size());
+            for(String bad:List.of(body.replace("\"index\":1","\"index\":0"),body.replace("\"index\":1","\"index\":1.0"),body.replace("\"index\":1","\"index\":\"1\""),body.replace("\"id\":\"b\"","\"id\":\"a\""),body.replace("\"id\":\"b\"","\"id\":\"b\",\"execute\":true"))) {handler=e->reply(e,200,bad);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,mode,tools,null)).status());}
+            handler=e->reply(e,200,body.replace("\"index\":1,", ""));assertEquals(LlmStatus.OK,client.generate(new LlmRequest(request().messages(),64,mode,tools,null)).status());
+            var tree=json.readTree(body);var array=(com.fasterxml.jackson.databind.node.ArrayNode)tree.path("choices").get(0).path("message").path("tool_calls");array.add(array.get(1).deepCopy());String three=json.writeValueAsString(tree);handler=e->reply(e,200,three);assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,mode,tools,null)).status());
+        }
+        try(var generic=new OpenAiCompatibleLlmClient(config(true,base(),Duration.ofSeconds(2),1),json,null)) {handler=e->reply(e,200,body);assertEquals(LlmStatus.INVALID_RESPONSE,generic.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.valueOf("AGENT_BATCH"),tools,null)).status());}
+    }
+
 }

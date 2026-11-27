@@ -104,22 +104,40 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
             messages.add(Map.of("role",message.role().name().toLowerCase(java.util.Locale.ROOT),"content",message.content()));
         }
         if (request.mode()==null) throw new IllegalArgumentException();
-        if (request.mode()==LlmRequest.Mode.TOOL_CALLING) {
-            if(request.tools().size()!=5 || request.continuation()!=null) throw new IllegalArgumentException();
+        if (request.mode()==LlmRequest.Mode.TOOL_CALLING || (request.mode()==LlmRequest.Mode.AGENT_BATCH && request.conversation()==null)) {
+            if(request.tools().size()!=5 || request.continuation()!=null || request.conversation()!=null) throw new IllegalArgumentException();
         } else if (request.mode()==LlmRequest.Mode.TOOL_RESULT) {
             var continuation=request.continuation(); var call=continuation==null?null:continuation.call();
-            if(call==null || continuation.evidence()==null || continuation.evidence().getBytes(StandardCharsets.UTF_8).length>8192 || !request.tools().isEmpty()
-                    || call.id()==null || !call.id().matches("[A-Za-z0-9_-]{1,128}") || call.name()==null || call.name().length()>128 || call.arguments()==null || call.arguments().getBytes(StandardCharsets.UTF_8).length>8192) throw new IllegalArgumentException();
-            if(call.assistantContent()!=null && call.assistantContent().length()>properties.maxMessageChars())throw new IllegalArgumentException();
-            var assistant=new java.util.HashMap<String,Object>();assistant.put("role","assistant");assistant.put("content",call.assistantContent());
-            assistant.put("tool_calls",List.of(Map.of("id",call.id(),"type","function","function",Map.of("name",call.name(),"arguments",call.arguments()))));
-            messages.add(assistant);messages.add(Map.of("role","tool","tool_call_id",call.id(),"content",continuation.evidence()));
-        } else if(!request.tools().isEmpty() || request.continuation()!=null) throw new IllegalArgumentException();
+            if(request.conversation()!=null || !request.tools().isEmpty())throw new IllegalArgumentException();
+            appendExchange(messages,continuation);
+        } else if(request.mode()==LlmRequest.Mode.MULTI_ROUND || request.mode()==LlmRequest.Mode.MULTI_FINAL || request.mode()==LlmRequest.Mode.AGENT_BATCH) {
+            if(request.messages().size()!=1 || request.messages().get(0).role()!=LlmRole.USER || request.continuation()!=null || request.conversation()==null || request.conversation().exchanges().isEmpty()
+                    || request.conversation().exchanges().size()>3 || (request.mode()!=LlmRequest.Mode.MULTI_FINAL?request.tools().size()!=5:!request.tools().isEmpty()))throw new IllegalArgumentException();
+            for(var batch:request.conversation().batches())appendBatch(messages,batch);
+        } else if(!request.tools().isEmpty() || request.continuation()!=null || request.conversation()!=null) throw new IllegalArgumentException();
+        if(messages.size()-1>properties.maxMessages())throw new IllegalArgumentException();
         var payload=new java.util.HashMap<String,Object>();
         payload.put("model",properties.model());payload.put("messages",messages);payload.put("max_tokens",request.maxOutputTokens());payload.put("stream",false);
-        if(request.mode()==LlmRequest.Mode.TOOL_CALLING){payload.put("tools",request.tools());payload.put("tool_choice","auto");}
+        if(request.mode()==LlmRequest.Mode.TOOL_CALLING || request.mode()==LlmRequest.Mode.MULTI_ROUND || request.mode()==LlmRequest.Mode.AGENT_BATCH){payload.put("tools",request.tools());payload.put("tool_choice","auto");}
         if("deepseek".equals(properties.provider()))payload.put("thinking",Map.of("type","disabled"));
         return json.writeValueAsBytes(payload);
+    }
+    private void appendExchange(List<Map<String,Object>> messages,com.pulsepass.agent.calling.TrustedToolContinuation continuation) {
+        var call=continuation==null?null:continuation.call();
+        if(call==null || continuation.evidence()==null || continuation.evidence().getBytes(StandardCharsets.UTF_8).length>8192
+                || call.id()==null || !call.id().matches("[A-Za-z0-9_-]{1,128}") || call.name()==null || call.name().length()>128 || call.arguments()==null || call.arguments().getBytes(StandardCharsets.UTF_8).length>8192)throw new IllegalArgumentException();
+        if(call.assistantContent()!=null && call.assistantContent().length()>properties.maxMessageChars())throw new IllegalArgumentException();
+        var assistant=new java.util.HashMap<String,Object>();assistant.put("role","assistant");assistant.put("content",call.assistantContent());
+        assistant.put("tool_calls",List.of(Map.of("id",call.id(),"type","function","function",Map.of("name",call.name(),"arguments",call.arguments()))));
+        messages.add(assistant);messages.add(Map.of("role","tool","tool_call_id",call.id(),"content",continuation.evidence()));
+    }
+    private void appendBatch(List<Map<String,Object>> messages, List<com.pulsepass.agent.calling.TrustedToolContinuation> batch) {
+        var temporary=new ArrayList<Map<String,Object>>();
+        for(var pair:batch)appendExchange(temporary,pair);
+        var first=new java.util.HashMap<String,Object>(temporary.getFirst());var calls=new ArrayList<Object>();
+        for(int i=0;i<temporary.size();i+=2)calls.add(((List<?>)temporary.get(i).get("tool_calls")).getFirst());
+        first.put("tool_calls",List.copyOf(calls));messages.add(first);
+        for(int i=1;i<temporary.size();i+=2)messages.add(temporary.get(i));
     }
     private boolean isTestEndpoint() {
         var uri=LlmClientProperties.endpoint(properties.baseUrl());
@@ -159,21 +177,25 @@ public final class OpenAiCompatibleLlmClient implements LlmClient, AutoCloseable
             if (!message.isObject() || !"assistant".equals(message.path("role").asText()) || message.hasNonNull("function_call")
                     || message.has("tool_results") || message.has("server_tool_calls") || root.has("tool_results") || root.has("server_tool_calls")) throw new IllegalArgumentException();
             boolean hasCalls=message.hasNonNull("tool_calls");
-            if(hasCalls && mode!=LlmRequest.Mode.TOOL_CALLING)return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_TOOL_CALL",start);
+            if(hasCalls && mode!=LlmRequest.Mode.TOOL_CALLING && mode!=LlmRequest.Mode.MULTI_ROUND && mode!=LlmRequest.Mode.AGENT_BATCH)return error(id,LlmStatus.UNSUPPORTED_RESPONSE,"UNSUPPORTED_TOOL_CALL",start);
             if(hasCalls) {
                 JsonNode calls=message.path("tool_calls");
-                if(!"tool_calls".equals(choice.path("finish_reason").asText()) || !calls.isArray() || calls.size()!=1)throw new IllegalArgumentException();
-                JsonNode call=calls.get(0),fn=call.path("function");
+                if(!"tool_calls".equals(choice.path("finish_reason").asText()) || !calls.isArray() || calls.isEmpty() || calls.size()>(mode==LlmRequest.Mode.AGENT_BATCH?2:1))throw new IllegalArgumentException();
+                var parsedCalls=new java.util.ArrayList<LlmToolCall>(); var ids=new java.util.HashSet<String>();
+                for(int index=0;index<calls.size();index++){
+                JsonNode call=calls.get(index),fn=call.path("function");
                 if(!call.isObject() || !"function".equals(call.path("type").asText()) || !fn.isObject()
                     || !ToolCallFields.only(call,ToolCallFields.callFields(properties.provider())) || !ToolCallFields.only(fn,ToolCallFields.FUNCTION)
-                    || !ToolCallFields.validIndex(call,properties.provider())
+                    || !ToolCallFields.validIndex(call,properties.provider(),index)
                     || !call.path("id").isTextual() || !call.path("id").asText().matches("[A-Za-z0-9_-]{1,128}")
                     || !fn.path("name").isTextual() || !fn.path("name").asText().matches("[A-Za-z0-9_]{1,128}")
                     || !fn.path("arguments").isTextual() || fn.path("arguments").asText().getBytes(StandardCharsets.UTF_8).length>8192
                     || !message.has("content") || (message.hasNonNull("content") && !message.path("content").isTextual()) || !root.path("model").isTextual() || root.path("model").asText().isBlank()) throw new IllegalArgumentException();
+                if(!ids.add(call.path("id").asText()))throw new IllegalArgumentException();
+                parsedCalls.add(new LlmToolCall(call.path("id").asText(),fn.path("name").asText(),fn.path("arguments").asText(),message.hasNonNull("content")?message.path("content").asText():null));
+                }
                 LlmUsage u=usage(root.path("usage"));
-                return new LlmResponse(id,root.path("model").asText(),LlmStatus.OK,null,"tool_calls",u,elapsed(start),null,null,
-                    new LlmToolCall(call.path("id").asText(),fn.path("name").asText(),fn.path("arguments").asText(),message.hasNonNull("content")?message.path("content").asText():null));
+                return new LlmResponse(id,root.path("model").asText(),LlmStatus.OK,null,"tool_calls",u,elapsed(start),null,null,parsedCalls.getFirst(),parsedCalls);
             }
             if(!message.path("content").isTextual() || message.path("content").asText().isBlank())throw new IllegalArgumentException();
             if(!root.path("model").isTextual() || root.path("model").asText().isBlank() || !choice.path("finish_reason").isTextual())throw new IllegalArgumentException();

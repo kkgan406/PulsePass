@@ -68,19 +68,24 @@ final class ResponseDiagnostics {
         if(!message.isObject() || !"assistant".equals(message.path("role").asText()) || message.hasNonNull("function_call"))return Reason.MESSAGE_INVALID;
         if(server)return Reason.UNSUPPORTED_SERVER_TOOL;
         if(message.hasNonNull("tool_calls")) {
-            if(mode!=LlmRequest.Mode.TOOL_CALLING)return Reason.UNSUPPORTED_CALL_MODE;
+            if(mode!=LlmRequest.Mode.TOOL_CALLING && mode!=LlmRequest.Mode.MULTI_ROUND && mode!=LlmRequest.Mode.AGENT_BATCH)return Reason.UNSUPPORTED_CALL_MODE;
             if(!"tool_calls".equals(choice.path("finish_reason").asText()))return Reason.FINISH_REASON_MISMATCH;
             if(!calls.isArray())return Reason.TOOL_CALLS_TYPE_INVALID;
-            if(calls.size()!=1)return Reason.TOOL_CALL_COUNT_INVALID;
+            if(calls.isEmpty() || calls.size()>(mode==LlmRequest.Mode.AGENT_BATCH?2:1))return Reason.TOOL_CALL_COUNT_INVALID;
+            var ids=new java.util.HashSet<String>();
+            for(int i=0;i<calls.size();i++) {
+            call=calls.get(i);fn=call.path("function");
             if(!call.isObject())return Reason.TOOL_CALL_INVALID;
             if(!"function".equals(call.path("type").asText()))return Reason.TOOL_CALL_TYPE_INVALID;
             if(!fn.isObject())return Reason.FUNCTION_INVALID;
             if(!ToolCallFields.only(call,ToolCallFields.callFields(provider)) || !ToolCallFields.only(fn,ToolCallFields.FUNCTION))return Reason.UNEXPECTED_CALL_FIELDS;
-            if(!ToolCallFields.validIndex(call,provider))return Reason.INDEX_INVALID;
+            if(!ToolCallFields.validIndex(call,provider,i))return Reason.INDEX_INVALID;
             if(!call.path("id").isTextual() || !call.path("id").asText().matches("[A-Za-z0-9_-]{1,128}"))return Reason.TOOL_CALL_ID_INVALID;
+            if(!ids.add(call.path("id").asText()))return Reason.TOOL_CALL_ID_INVALID;
             if(!fn.path("name").isTextual() || !fn.path("name").asText().matches("[A-Za-z0-9_]{1,128}"))return Reason.FUNCTION_NAME_INVALID;
             if(!fn.path("arguments").isTextual())return Reason.ARGUMENTS_TYPE_INVALID;
             if(fn.path("arguments").asText().getBytes(StandardCharsets.UTF_8).length>8192)return Reason.ARGUMENTS_SIZE_INVALID;
+            }
             if(!message.has("content") || (message.hasNonNull("content") && !message.path("content").isTextual()))return Reason.CONTENT_TYPE_INVALID;
         } else {
             if(!message.path("content").isTextual())return Reason.CONTENT_TYPE_INVALID;
