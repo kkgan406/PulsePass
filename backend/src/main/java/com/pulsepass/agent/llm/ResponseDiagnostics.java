@@ -68,10 +68,10 @@ final class ResponseDiagnostics {
         if(!message.isObject() || !"assistant".equals(message.path("role").asText()) || message.hasNonNull("function_call"))return Reason.MESSAGE_INVALID;
         if(server)return Reason.UNSUPPORTED_SERVER_TOOL;
         if(message.hasNonNull("tool_calls")) {
-            if(mode!=LlmRequest.Mode.TOOL_CALLING && mode!=LlmRequest.Mode.MULTI_ROUND && mode!=LlmRequest.Mode.AGENT_BATCH)return Reason.UNSUPPORTED_CALL_MODE;
+            if(mode!=LlmRequest.Mode.TOOL_CALLING && mode!=LlmRequest.Mode.MULTI_ROUND && mode!=LlmRequest.Mode.AGENT_BATCH && mode!=LlmRequest.Mode.GROUNDED_SELECT)return Reason.UNSUPPORTED_CALL_MODE;
             if(!"tool_calls".equals(choice.path("finish_reason").asText()))return Reason.FINISH_REASON_MISMATCH;
             if(!calls.isArray())return Reason.TOOL_CALLS_TYPE_INVALID;
-            if(calls.isEmpty() || calls.size()>(mode==LlmRequest.Mode.AGENT_BATCH?2:1))return Reason.TOOL_CALL_COUNT_INVALID;
+            if(calls.isEmpty() || calls.size()>((mode==LlmRequest.Mode.AGENT_BATCH || mode==LlmRequest.Mode.GROUNDED_SELECT)?2:1))return Reason.TOOL_CALL_COUNT_INVALID;
             var ids=new java.util.HashSet<String>();
             for(int i=0;i<calls.size();i++) {
             call=calls.get(i);fn=call.path("function");

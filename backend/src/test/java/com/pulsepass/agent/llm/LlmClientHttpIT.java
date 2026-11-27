@@ -64,6 +64,7 @@ class LlmClientHttpIT {
             assertEquals(LlmStatus.OK,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(withText.toolCall(),"{}"))).status());
             assertEquals("preface",json.readTree(body.get()).path("messages").get(2).path("content").asText());
             handler=e->reply(e,200,response);assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_RESULT,List.of(),com.pulsepass.agent.calling.ContinuationFixture.create(first.toolCall(),"{}"))).status());
+            var groundedFinal=new LlmRequest(request().messages(),64,LlmRequest.Mode.GROUNDED_FINAL,List.of(),null);assertEquals(LlmStatus.UNSUPPORTED_RESPONSE,client.generate(groundedFinal).status());assertFalse(json.readTree(body.get()).has("tools"));assertTrue(json.readTree(body.get()).path("messages").get(0).path("content").asText().contains("untrusted"));
             handler=e->reply(e,200,response.replace("\"id\":\"call_1\"","\"id\":\"call_1\",\"id\":\"call_2\""));
             assertEquals(LlmStatus.INVALID_RESPONSE,client.generate(new LlmRequest(request().messages(),64,LlmRequest.Mode.TOOL_CALLING,tools,null)).status());
             for(String invalid:List.of(response.replace("\"finish_reason\":\"tool_calls\"","\"finish_reason\":\"stop\""),

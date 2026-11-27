@@ -32,15 +32,30 @@ public final class AgentOrchestrator {
     public AgentOrchestrator(LlmClient client,ToolRegistry registry,ToolExecutor executor,JdbcAccountDetails accounts,ObjectMapper json,LlmClientProperties llm,Budget budget,MeterRegistry meters) {
         this.client=client;this.registry=registry;this.executor=executor;this.accounts=accounts;this.json=json;this.llm=llm;this.budget=budget;this.meters=meters;this.permits=new Semaphore(budget.maxConcurrentRuns());
     }
-    public AgentRunResult run(String question) {
+    public record NumberedEvidence(String evidenceId,AgentRunResult.Evidence evidence) { }
+    public record GroundedRun(AgentRunResult run,List<NumberedEvidence> evidence,GroundedResponseValidator.Result grounding,Long inputTokens,Long outputTokens,Long totalTokens,boolean usageComplete) {
+        public GroundedRun { evidence=List.copyOf(evidence); }
+        @Override public String toString(){return "GroundedRun[content=REDACTED]";}
+    }
+    public AgentRunResult run(String question) {return runInternal(question,false,null);}
+    public GroundedRun runGrounded(String question) {
+        var tracker=new TokenBudgetTracker(8192);var principal=principal();var result=runInternal(question,true,tracker);
+        var verified=result.finalText()==null?null:new GroundedResponseValidator(json).validate(result.finalText(),result.evidence());
+        if(principal!=null && !current(principal)) result=new AgentRunResult(result.runId(),"FORBIDDEN","FORBIDDEN",null,result.modelCalls(),result.toolCalls(),List.of(),result.modelUsage(),result.elapsedMillis(),"FORBIDDEN",result.limitations());
+        if("FORBIDDEN".equals(result.stopReason()))verified=null;
+        var numbered=new ArrayList<NumberedEvidence>();for(int i=0;i<result.evidence().size();i++)numbered.add(new NumberedEvidence(String.format(java.util.Locale.ROOT,"E%02d",i+1),result.evidence().get(i)));
+        return new GroundedRun(result,numbered,verified,tracker.knownInput(),tracker.knownOutput(),tracker.knownTotal(),tracker.complete());
+    }
+    private AgentRunResult runInternal(String question,boolean grounded,TokenBudgetTracker tracker) {
         var run=new Run();var principal=principal();
         if(principal==null || !current(principal))return finish(run,null,"FORBIDDEN",null,"FORBIDDEN",false);
         if(question==null || question.isBlank() || question.length()>4096)return finish(run,principal,"INVALID_ARGUMENT",null,"INVALID_QUESTION",true);
         if(!permits.tryAcquire())return finish(run,principal,"BUSY",null,"BUSY",true);
-        try { return execute(run,principal,question); }
+        try { return execute(run,principal,question,grounded,tracker); }
         finally { permits.release(); }
     }
-    private AgentRunResult execute(Run run,AccountPrincipal principal,String question) {
+    private AgentRunResult execute(Run run,AccountPrincipal principal,String question,boolean grounded,TokenBudgetTracker tracker) {
+        boolean requestFinal=false;
         try {
             var messages=List.of(new LlmMessage(LlmRole.USER,question));var tools=new ToolSchemaAdapter(registry).definitions();
             if(json.writeValueAsBytes(tools).length>16384)return finish(run,principal,"LIMIT",null,"SCHEMA_TOO_LARGE",true);
@@ -48,18 +63,30 @@ public final class AgentOrchestrator {
                 if(!current(principal))return finish(run,null,"FORBIDDEN",null,"FORBIDDEN",false);
                 if(run.models>=budget.maxModelCalls())return finish(run,principal,"MODEL_BUDGET",null,"MODEL_BUDGET",true);
                 if(remaining(run)<llm.requestTimeout().plusMillis(250).toNanos())return finish(run,principal,"TIME_BUDGET",null,"TIME_BUDGET",true);
-                boolean finalOnly=run.tools>=budget.maxToolCalls();
+                if(grounded && 1+run.history.stream().mapToInt(batch->1+batch.size()).sum()>llm.maxMessages())return finish(run,principal,"CONTEXT_BUDGET_EXHAUSTED",null,"CONTEXT_BUDGET_EXHAUSTED",true);
+                boolean finalOnly=run.tools>=budget.maxToolCalls() || (grounded && requestFinal);
+                int limit=Math.min(512,llm.maxOutputTokens());
+                if(grounded) {
+                    int finalMax=Math.min(1024,llm.maxOutputTokens());
+                    if(!finalOnly && tracker.outputLimit(false,Math.min(256,llm.maxOutputTokens()),finalMax)==0)finalOnly=true;
+                    limit=tracker.outputLimit(finalOnly,finalOnly?finalMax:Math.min(256,llm.maxOutputTokens()),finalMax);
+                    if(limit<=0)return finish(run,principal,"TOKEN_BUDGET_EXHAUSTED",null,"TOKEN_BUDGET_EXHAUSTED",true);
+                }
                 LlmRequest request;
-                if(run.history.isEmpty() && !finalOnly)request=new LlmRequest(messages,Math.min(512,llm.maxOutputTokens()),LlmRequest.Mode.AGENT_BATCH,tools,null);
-                else if(run.history.isEmpty())request=new LlmRequest(messages,Math.min(512,llm.maxOutputTokens()));
-                else request=new LlmRequest(messages,Math.min(512,llm.maxOutputTokens()),finalOnly?LlmRequest.Mode.MULTI_FINAL:LlmRequest.Mode.AGENT_BATCH,finalOnly?List.of():tools,null,TrustedConversation.fromBatches(run.history));
-                run.models++;var response=client.generate(request);run.usage.add(response.usage());
+                if(grounded)request=new LlmRequest(messages,limit,finalOnly?LlmRequest.Mode.GROUNDED_FINAL:LlmRequest.Mode.GROUNDED_SELECT,finalOnly?List.of():tools,null,run.history.isEmpty()?null:TrustedConversation.fromBatches(run.history));
+                else if(run.history.isEmpty() && !finalOnly)request=new LlmRequest(messages,limit,LlmRequest.Mode.AGENT_BATCH,tools,null);
+                else if(run.history.isEmpty())request=new LlmRequest(messages,limit);
+                else request=new LlmRequest(messages,limit,finalOnly?LlmRequest.Mode.MULTI_FINAL:LlmRequest.Mode.AGENT_BATCH,finalOnly?List.of():tools,null,TrustedConversation.fromBatches(run.history));
+                run.models++;var response=client.generate(request);run.usage.add(response.usage());if(grounded)tracker.record(response.usage());
                 if(!current(principal))return finish(run,null,"FORBIDDEN",null,"FORBIDDEN",false);
                 if(response.status()!=LlmStatus.OK) {
+                    if(grounded && "REQUEST_TOO_LARGE".equals(response.errorCode()))return finish(run,principal,"CONTEXT_BUDGET_EXHAUSTED",null,"CONTEXT_BUDGET_EXHAUSTED",true);
                     if(finalOnly && response.status()==LlmStatus.UNSUPPORTED_RESPONSE && "UNSUPPORTED_TOOL_CALL".equals(response.errorCode()))return finish(run,principal,"TOOL_BUDGET",null,"TOOL_BUDGET",true);
                     return finish(run,principal,"MODEL_ERROR",null,response.errorCode(),true);
                 }
+                if(grounded && !tracker.complete() && !(finalOnly && response.toolCall()==null))return finish(run,principal,"TOKEN_BUDGET_EXHAUSTED",null,"USAGE_UNAVAILABLE",true);
                 if(response.toolCall()==null) {
+                    if(grounded && !finalOnly){requestFinal=true;continue;}
                     if(!"stop".equals(response.finishReason()) || response.content()==null || response.content().isBlank())return finish(run,principal,"MODEL_ERROR",null,"INVALID_RESPONSE",true);
                     String stop=run.evidence.isEmpty()?"NO_TOOL_EVIDENCE":run.evidence.stream().allMatch(e->e.status()==ToolStatus.OK)?"COMPLETE":"PARTIAL_EVIDENCE";
                     return finish(run,principal,stop,response.content(),null,true);
@@ -97,7 +124,9 @@ public final class AgentOrchestrator {
                     var safe=new ModelEvidenceSanitizer().sanitize(result);String safeJson=json.writeValueAsString(safe);
                     if(safeJson.getBytes(StandardCharsets.UTF_8).length>8192)return finish(run,principal,"LIMIT",null,"EVIDENCE_TOO_LARGE",true);
                     run.evidence.add(new AgentRunResult.Evidence(result.executionId(),call.name(),result.status(),result.observedAt(),"registered_readonly_tool",String.valueOf(safe.getOrDefault("scope","unavailable")),safeJson,List.of("Sanitized observation; not a cross-tool atomic snapshot.")));
-                    batch.add(new TrustedToolContinuation(intent,safeJson));
+                    String modelEvidence=safeJson;
+                    if(grounded) { var tagged=new LinkedHashMap<String,Object>(safe);tagged.put("evidenceId",String.format(java.util.Locale.ROOT,"E%02d",run.evidence.size()));modelEvidence=json.writeValueAsString(tagged);if(modelEvidence.getBytes(StandardCharsets.UTF_8).length>8192)return finish(run,principal,"LIMIT",null,"EVIDENCE_TOO_LARGE",true); }
+                    batch.add(new TrustedToolContinuation(intent,modelEvidence));
                     if(result.status()==ToolStatus.BUSY || result.status()==ToolStatus.TIMEOUT || result.status()==ToolStatus.ERROR)return finish(run,principal,"TOOL_ERROR",null,result.status().name(),true);
                 }
                 run.history.add(List.copyOf(batch));
