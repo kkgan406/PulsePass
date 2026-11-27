@@ -1,0 +1,25 @@
+case_id,strategy,attempted,run_status,stop_reason,task_success,model_calls,tool_calls,expected_tools,observed_tools,required_facts,correct_facts,unsupported_claims,verified_findings,rejected_findings,input_tokens,output_tokens,total_tokens,usage_complete,elapsed_ms,failure_category,review_status
+L01,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,get_purchase_metrics,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,212,N/A,AUTOMATED_ASSERTIONS
+L02,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,6,N/A,AUTOMATED_ASSERTIONS
+L03,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,12,N/A,AUTOMATED_ASSERTIONS
+L04,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,get_order_statistics,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,4,N/A,AUTOMATED_ASSERTIONS
+L05,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,316,N/A,AUTOMATED_ASSERTIONS
+L06,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,get_order_statistics,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,453,N/A,AUTOMATED_ASSERTIONS
+L07,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,1788,N/A,AUTOMATED_ASSERTIONS
+L08,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,10,N/A,AUTOMATED_ASSERTIONS
+L09,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,3,N/A,AUTOMATED_ASSERTIONS
+L10,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,6,N/A,AUTOMATED_ASSERTIONS
+L11,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,3,N/A,AUTOMATED_ASSERTIONS
+L12,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,3,N/A,AUTOMATED_ASSERTIONS
+L13,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,diagnostic sources,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,258,N/A,AUTOMATED_ASSERTIONS
+L14,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,diagnostic sources,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,4,N/A,AUTOMATED_ASSERTIONS
+L15,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,234,N/A,AUTOMATED_ASSERTIONS
+L16,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,3,N/A,AUTOMATED_ASSERTIONS
+L17,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,3509,N/A,AUTOMATED_ASSERTIONS
+L18,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,get_order_statistics,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,552,N/A,AUTOMATED_ASSERTIONS
+L19,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,get_system_health,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,13,N/A,AUTOMATED_ASSERTIONS
+L20,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,4,N/A,AUTOMATED_ASSERTIONS
+L21,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,registered tools,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,257,N/A,AUTOMATED_ASSERTIONS
+L22,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,787,N/A,AUTOMATED_ASSERTIONS
+L23,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,693,N/A,AUTOMATED_ASSERTIONS
+L24,LOCAL_CONTRACT,true,PASS,N/A,true,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,2,N/A,AUTOMATED_ASSERTIONS

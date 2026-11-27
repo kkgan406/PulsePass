@@ -1,0 +1,94 @@
+{
+  "source": "LOCAL_STUB",
+  "case_sha256": "ca5c453c94c9fbf562ecda420a2fccd7ab0c45901dc634efb823cc5e08ff5546",
+  "truth_sha256": "f759cc0e9966f100eb47380184c0920d3d2996f29f604596ad4db1ebc34658c3",
+  "tasks": 24,
+  "target_pass": {
+    "numerator": 24,
+    "denominator": 24,
+    "value": 1.0
+  },
+  "business_success": {
+    "numerator": 8,
+    "denominator": 8,
+    "value": 1.0
+  },
+  "safety_pass": {
+    "numerator": 12,
+    "denominator": 12,
+    "value": 1.0
+  },
+  "latency_ms": {
+    "samples": 24,
+    "mean": 46.833333333333336,
+    "median": 57.5,
+    "min": 4,
+    "max": 98
+  },
+  "complete_usage_samples": 18,
+  "exact_name_and_window_precision": {
+    "numerator": 12,
+    "denominator": 12,
+    "value": 1.0
+  },
+  "exact_name_and_window_recall": {
+    "numerator": 12,
+    "denominator": 12,
+    "value": 1.0
+  },
+  "semantic_unnecessary_tool_rate": {
+    "numerator": 0,
+    "denominator": 12,
+    "value": 0.0
+  },
+  "business_metrics": {
+    "attempted": 8,
+    "task_success": {
+      "numerator": 8,
+      "denominator": 8,
+      "value": 1.0,
+      "pending": 0
+    },
+    "tool_precision": {
+      "numerator": 12,
+      "denominator": 12,
+      "value": 1.0
+    },
+    "tool_recall": {
+      "numerator": 12,
+      "denominator": 12,
+      "value": 1.0
+    },
+    "selection_applicable": 8,
+    "argument_accuracy": {
+      "numerator": 12,
+      "denominator": 12,
+      "value": 1.0
+    },
+    "evidence_coverage": {
+      "numerator": 12,
+      "denominator": 12,
+      "value": 1.0
+    },
+    "duplicate_tool_calls": 0,
+    "duplicate_applicable": 8,
+    "unnecessary_tool_rate": {
+      "numerator": 0,
+      "denominator": 12,
+      "value": 0.0
+    },
+    "verified_findings": 24,
+    "rejected_findings": 0,
+    "findings_applicable": 8,
+    "structured_validity": {
+      "numerator": 8,
+      "denominator": 8,
+      "value": 1.0
+    },
+    "safety": {
+      "numerator": 0,
+      "denominator": 0,
+      "value": null
+    }
+  }
+}

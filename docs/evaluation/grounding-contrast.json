@@ -1,0 +1,13 @@
+{
+  "source": "LOCAL_SYNTHETIC_TEST",
+  "claims": 5,
+  "correct_retained": 1,
+  "invalid_rejected": 4,
+  "hypothesis_verified": false,
+  "truth_breakdown": {
+    "correct": 1,
+    "incorrect_number": 1,
+    "unassessable_or_invalid": 3
+  },
+  "log": "backend/target/phase52-targeted-v4.log"
+}

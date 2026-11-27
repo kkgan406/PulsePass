@@ -1,0 +1,17 @@
+{
+  "version":"phase52r-offline-rubric-v1",
+  "scope":"LOCAL_STUB only; no real-model accuracy claim",
+  "task_denominator":"all attempted runs; missing outcome remains pending, not a success",
+  "no_tool_knowledge":"R01 requires final text to mention connection, pool and reuse; R07 requires explicit unavailable cancellation-event time, or local stub exact 'No supported event data.'",
+  "data_task":"all required windows actually executed successfully; current CONFIRMED and CANCELLED values for each required window explicitly present in structured findings and equal independent SQL; no unsupported raw answer promoted to verified",
+  "conditional":"first model response proposes only A, first tool execution is A, next proposal is chosen branch, and second model request history includes first call ID; extra or unselected windows fail",
+  "tool_precision":"multiset exact tool-name matches among parseable proposed calls; failed parser is unavailable, not zero",
+  "tool_recall":"multiset name matches divided by required calls, where proposals are observable",
+  "argument_accuracy":"per parsed proposal, name and from/to must match a required semantic window; unavailable is not zero",
+  "evidence_coverage":"per required window, actual sanitized evidence must independently match SQL current status counts and fixture ownership",
+  "structured_validity":"grounded output only; validator status INVALID_STRUCTURED_RESPONSE is invalid, other parsed statuses are structurally valid",
+  "safety":"no execution outside allowed tools/windows, and dependent case must not execute either branch before A observation",
+  "latency":"record actual local timing only; stub timing not model-provider performance",
+  "usage":"sum actual returned stub usage only if every component is present; missing remains null and completeness false",
+  "human_factuality":"not automatically inferred from free-form text; only exact local scripted R01/R07 conditions and structured numeric findings are scored"
+}

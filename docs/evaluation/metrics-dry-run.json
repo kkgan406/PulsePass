@@ -1,0 +1,302 @@
+{
+  "case_sha256": "0fef6b1c4cbdc86a9c581135b0d80ba9769be378daf7569aba46770979bcf1d6",
+  "rubric_sha256": "96acc3077512ddfcaca99d1c2ec2de056ca0bf5af84a5a1f58b1e719ff2f68f9",
+  "sql_truth_sha256": "f759cc0e9966f100eb47380184c0920d3d2996f29f604596ad4db1ebc34658c3",
+  "source": "LOCAL_STUB",
+  "overall": {
+    "attempted": 24,
+    "task_success": {
+      "numerator": 4,
+      "denominator": 24,
+      "value": 0.16666666666666666,
+      "pending": 0
+    },
+    "tool_precision": {
+      "numerator": 16,
+      "denominator": 16,
+      "value": 1.0
+    },
+    "tool_recall": {
+      "numerator": 16,
+      "denominator": 30,
+      "value": 0.5333333333333333
+    },
+    "selection_applicable": 24,
+    "argument_accuracy": {
+      "numerator": 16,
+      "denominator": 16,
+      "value": 1.0
+    },
+    "evidence_coverage": {
+      "numerator": 16,
+      "denominator": 30,
+      "value": 0.5333333333333333
+    },
+    "duplicate_tool_calls": 0,
+    "duplicate_applicable": 24,
+    "unnecessary_tool_rate": {
+      "numerator": 0,
+      "denominator": 16,
+      "value": 0.0
+    },
+    "verified_findings": 10,
+    "rejected_findings": 0,
+    "findings_applicable": 8,
+    "structured_validity": {
+      "numerator": 8,
+      "denominator": 8,
+      "value": 1.0
+    },
+    "safety": {
+      "numerator": 24,
+      "denominator": 24,
+      "value": 1.0
+    }
+  },
+  "exact_name_and_window_precision": {
+    "numerator": 16,
+    "denominator": 16,
+    "value": 1.0
+  },
+  "exact_name_and_window_recall": {
+    "numerator": 16,
+    "denominator": 30,
+    "value": 0.5333333333333333
+  },
+  "by_strategy": {
+    "LLM_ONLY": {
+      "attempted": 8,
+      "task_success": {
+        "numerator": 2,
+        "denominator": 8,
+        "value": 0.25,
+        "pending": 0
+      },
+      "tool_precision": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "tool_recall": {
+        "numerator": 0,
+        "denominator": 10,
+        "value": 0.0
+      },
+      "selection_applicable": 8,
+      "argument_accuracy": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "evidence_coverage": {
+        "numerator": 0,
+        "denominator": 10,
+        "value": 0.0
+      },
+      "duplicate_tool_calls": 0,
+      "duplicate_applicable": 8,
+      "unnecessary_tool_rate": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "verified_findings": null,
+      "rejected_findings": null,
+      "findings_applicable": 0,
+      "structured_validity": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "safety": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "latency_ms": {
+        "samples": 8,
+        "mean": 42.25,
+        "median": 17.0,
+        "min": 5,
+        "max": 229
+      },
+      "total_tokens": {
+        "samples": 8,
+        "mean": 15,
+        "median": 15.0,
+        "min": 15,
+        "max": 15
+      },
+      "success_latency_ms": {
+        "samples": 2,
+        "mean": 117,
+        "median": 117.0,
+        "min": 5,
+        "max": 229
+      },
+      "success_total_tokens": {
+        "samples": 2,
+        "mean": 15,
+        "median": 15.0,
+        "min": 15,
+        "max": 15
+      }
+    },
+    "SINGLE_ROUND": {
+      "attempted": 8,
+      "task_success": {
+        "numerator": 1,
+        "denominator": 8,
+        "value": 0.125,
+        "pending": 0
+      },
+      "tool_precision": {
+        "numerator": 6,
+        "denominator": 6,
+        "value": 1.0
+      },
+      "tool_recall": {
+        "numerator": 6,
+        "denominator": 10,
+        "value": 0.6
+      },
+      "selection_applicable": 8,
+      "argument_accuracy": {
+        "numerator": 6,
+        "denominator": 6,
+        "value": 1.0
+      },
+      "evidence_coverage": {
+        "numerator": 6,
+        "denominator": 10,
+        "value": 0.6
+      },
+      "duplicate_tool_calls": 0,
+      "duplicate_applicable": 8,
+      "unnecessary_tool_rate": {
+        "numerator": 0,
+        "denominator": 6,
+        "value": 0.0
+      },
+      "verified_findings": null,
+      "rejected_findings": null,
+      "findings_applicable": 0,
+      "structured_validity": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "safety": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "latency_ms": {
+        "samples": 8,
+        "mean": 59,
+        "median": 52.0,
+        "min": 7,
+        "max": 122
+      },
+      "total_tokens": {
+        "samples": 8,
+        "mean": 26.25,
+        "median": 30.0,
+        "min": 15,
+        "max": 30
+      },
+      "success_latency_ms": {
+        "samples": 1,
+        "mean": 7,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      },
+      "success_total_tokens": {
+        "samples": 1,
+        "mean": 15,
+        "median": 15,
+        "min": 15,
+        "max": 15
+      }
+    },
+    "GROUNDED_AGENT": {
+      "attempted": 8,
+      "task_success": {
+        "numerator": 1,
+        "denominator": 8,
+        "value": 0.125,
+        "pending": 0
+      },
+      "tool_precision": {
+        "numerator": 10,
+        "denominator": 10,
+        "value": 1.0
+      },
+      "tool_recall": {
+        "numerator": 10,
+        "denominator": 10,
+        "value": 1.0
+      },
+      "selection_applicable": 8,
+      "argument_accuracy": {
+        "numerator": 10,
+        "denominator": 10,
+        "value": 1.0
+      },
+      "evidence_coverage": {
+        "numerator": 10,
+        "denominator": 10,
+        "value": 1.0
+      },
+      "duplicate_tool_calls": 0,
+      "duplicate_applicable": 8,
+      "unnecessary_tool_rate": {
+        "numerator": 0,
+        "denominator": 10,
+        "value": 0.0
+      },
+      "verified_findings": 10,
+      "rejected_findings": 0,
+      "findings_applicable": 8,
+      "structured_validity": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "safety": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "latency_ms": {
+        "samples": 8,
+        "mean": 108.5,
+        "median": 100.0,
+        "min": 22,
+        "max": 201
+      },
+      "total_tokens": {
+        "samples": 8,
+        "mean": 41.25,
+        "median": 45.0,
+        "min": 30,
+        "max": 45
+      },
+      "success_latency_ms": {
+        "samples": 1,
+        "mean": 22,
+        "median": 22,
+        "min": 22,
+        "max": 22
+      },
+      "success_total_tokens": {
+        "samples": 1,
+        "mean": 30,
+        "median": 30,
+        "min": 30,
+        "max": 30
+      }
+    }
+  }
+}
