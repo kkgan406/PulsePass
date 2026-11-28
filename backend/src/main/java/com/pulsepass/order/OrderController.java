@@ -17,6 +17,12 @@ public class OrderController {
     private final TrustedIdentity identity;
     private final OperationalMetrics metrics;
     public OrderController(OrderRepository orders, CancellationService cancellations, TrustedIdentity identity, OperationalMetrics metrics) { this.orders=orders; this.cancellations=cancellations;this.identity=identity;this.metrics=metrics; }
+    @GetMapping("/api/v1/orders")
+    public java.util.List<OrderResponse> list(@RequestParam(defaultValue="0") int page) {
+        long user=IdentityConfiguration.require(identity);
+        if(page<0 || page>10000)throw ApiException.badRequest("Invalid page");
+        return orders.findForUser(user,page);
+    }
     @GetMapping("/api/v1/orders/{id}")
     public OrderResponse get(@PathVariable long id) {
         long user=IdentityConfiguration.require(identity);

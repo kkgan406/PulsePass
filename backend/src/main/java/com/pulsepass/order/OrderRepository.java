@@ -27,4 +27,7 @@ public class OrderRepository {
     public Optional<OrderResponse> find(long id) {
         return jdbc.query("SELECT id,user_id,activity_id,ticket_type_id,status,price_snapshot,created_at FROM orders WHERE id=?",mapper,id).stream().findFirst();
     }
+    public java.util.List<OrderResponse> findForUser(long userId, int page) {
+        return jdbc.query("SELECT id,user_id,activity_id,ticket_type_id,status,price_snapshot,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET ?",mapper,userId,page*50);
+    }
 }
