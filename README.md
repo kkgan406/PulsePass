@@ -1,74 +1,66 @@
 # PulsePass
 
-面向活动票务交易与智能运营的实践项目。先保证业务正确，再优化并发，最后接入 Agent。
+PulsePass 是一个本地活动票务与智能运营项目：用户通过 Vue 预订、查询和取消订单；管理员查看只读运营观察，并在受控环境下使用带证据校验的 Agent。正式交易路径是 Spring Boot 与 MySQL，同步事务负责库存和订单一致性。
 
-## 当前范围
+## 功能与架构
 
-Phase 1.4 实现活动与票种管理、同步购票、订单查询及取消返还库存；Phase 4.1 增加受控购票请求幂等和 Flyway 迁移。详见 [活动票种 API](docs/07-activity-ticket-api.md)、[购票 API](docs/08-purchase-api.md)、[订单取消](docs/09-order-cancellation.md) 和 [Phase 1.4 审验](docs/reviews/phase-1.4-review.md)。Phase 4.2 增加本地 Session 认证与角色授权；支付、MQ 和 Agent 尚未接入。
+- 活动与票种查询、Session 登录、CSRF、个人订单和取消返还库存。
+- 条件更新扣减库存、有效订单唯一约束和 `Idempotency-Key`；结果未知时保留原 Key 重试。
+- 五个固定只读工具、有限多轮及批量调用、按本次证据校验结构化 finding 的 Agent。
+- Vue 购票端及 ADMIN 运营概览；摘要与已验证事实分开展示。
 
-**本地认证演示不等于生产身份平台。** 订单接口要求登录并检查所有权，活动和票种创建要求 ADMIN；购票必须提供 `Idempotency-Key`。服务默认绑定 `127.0.0.1`，不要公开到外网；安全限制、初始化及 CSRF 契约详见 [Phase 4.2 认证与授权](docs/23-authentication-authorization.md)。
-
-管理员可读取本机诊断摘要和受保护的 Micrometer/Prometheus 格式指标；进程计数不等同数据库权威订单数，未部署 Prometheus 服务。详见 [Phase 4.4 观测与诊断](docs/25-observability-and-diagnostics.md)。
-
-[业务模型](docs/01-business-model.md) · [数据库设计](docs/04-database-design.md) · [订单约束](docs/05-order-constraints.md) · [事务边界](docs/06-transaction-boundary.md)
-
-本机 Phase 2.2 短时 k6 测试中，10/50/100 VU 的 HTTP 请求吞吐分别约为 114.86/163.82/192.88 次/秒，全部为成功购票且数据库审计通过；结果仅供本机基线参考，详见 [性能基线](docs/11-k6-baseline.md)。
-
-正式演示链路仍为 MySQL 同步购票。Redis Lua 预扣是隔离实验，Redis Shadow 是隔离的同步与恢复研究原型；部分代际隔离和进程恢复已在受控测试中验证，完整自动恢复尚未实现。没有实测证明 Redis Shadow 提升购票吞吐；MQ 和 Agent 尚未接入。详见 [Phase 3 架构决策](docs/19-shadow-architecture-decision.md)。
-
-## 本地启动（PowerShell）
-
-需要 Java 21 和运行中的 Docker Desktop。首次复制环境模板，并在 `.env` 中设置不同的本地密码；已有数据卷的初始化账户不会随 `.env` 修改而自动更新。
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-docker compose --env-file .env -f infra/compose.yaml up -d
-docker compose --env-file .env -f infra/compose.yaml ps
+```mermaid
+flowchart LR
+  U[Vue 购票端] --> API[Spring Boot API]
+  API --> DB[(MySQL 同步事务)]
+  A[Vue 管理端] --> API
+  API --> AG[Agent Runtime]
+  AG --> T[固定只读工具]
+  T --> DB
+  AG --> S[LOCAL_DEMO 本地模型 Stub]
 ```
 
-等待 MySQL healthy 后，在同一终端设置应用账户和密码（不要提交 `.env`）：
+Redis Lua / Shadow 与 RabbitMQ Outbox 是隔离研究，**未接入正式交易**。历史上完成过分别授权的 DeepSeek 文本推理、单轮工具调用和批量双证据实验；当前管理员 API 默认关闭，外部业务数据传输没有批准。
+
+## 环境与本地演示
+
+本轮验证环境：Windows、PowerShell 7、Java 21、Maven Wrapper 3.9.16、Spring Boot 3.5.7、MySQL 8.4.7、Node 24、npm 11、Docker Engine 29.9.2 / Compose 5.6.1。前端依赖由 `frontend/package-lock.json` 固定。需要现成的隔离 `pulsepass_test`（127.0.0.1:3308）、已迁移的 schema、独立只读数据库身份、Python `bcrypt` 及已有本地 `.env`、`.local/phase5-readonly.json`。这不是从全新机器全自动创建账号的一键部署；请先按 [只读工具文档](docs/26-readonly-agent-tools.md) 和 [购票端文档](docs/32-frontend-ticketing-application.md) 配置隔离环境。不要使用正式数据库或真实模型密钥；若当前 shell 已有 `PULSEPASS_LLM_API_KEY`，启动脚本会拒绝运行。
+
+在项目根目录的 PowerShell 中：
 
 ```powershell
-$env:DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
-$env:DB_PASSWORD = Read-Host 'MySQL 应用账户密码'
-Set-Location backend
-.\mvnw.cmd test
-.\mvnw.cmd spring-boot:run
+# 根据本机环境设置 Java 21；检查已安装命令及隔离容器
+.\scripts\check-environment.ps1
+cd frontend
+npm ci --offline --no-audit --no-fund
+cd ..
+# 窗口 [2040-01-01 16:00,17:00) 必须为空；只创建本轮合成数据
+.\scripts\demo-fixture.ps1 create
+# 如本机 Maven 需要 settings，传入实际路径；示例为本轮使用的路径
+.\scripts\start-local-demo.ps1 -MavenSettings 'F:\apache-maven-3.9.16-bin\apache-maven-3.9.16\conf\settings.xml'
 ```
 
-另开终端访问 `http://localhost:8080/actuator/health`。默认 JDBC URL 为 `jdbc:mysql://127.0.0.1:3307/pulsepass`；自定义端口时设置 `DB_URL`，应用端口冲突时设置 `SERVER_PORT`。停止应用用 Ctrl+C；从项目根目录停止数据库：
+上面的离线安装要求 npm 缓存已有锁文件依赖；缓存不全时需按本机网络策略安装。脚本仅连接固定的 `127.0.0.1:3308/pulsepass_test`，启动本机 18080 后端、5173 前端、18081 Stub，并在忽略目录保存进程清单。合成账号及随机密码位于被 Git 忽略的 `.local/phase534-demo.json`；只在本机安全读取，限制本地文件访问，不要提交或截图。浏览器打开 `http://127.0.0.1:5173/`，按 [演示脚本](docs/portfolio/demo-script.md) 操作。Stub 固定查询一个合成 UTC 窗口；问题包含 `incorrect` 可演示拒绝错误数值。它不代表真实模型能力。
 
 ```powershell
-docker compose --env-file .env -f infra/compose.yaml stop
+.\scripts\stop-local-demo.ps1
+.\scripts\demo-fixture.ps1 delete
 ```
 
-停止不删除数据卷。容器初始化只在空数据卷进行；不要在需要保留数据时删除卷。
+停止脚本只处理清单中创建且进程身份匹配的进程；不删除 Docker 容器或卷。fixture 清理依赖本地清单和所有权检查；中断后若清单缺失，不要盲目清理，请先在隔离库核对归属。端口占用、数据库不健康、窗口已有数据、缺少依赖或凭据时先解决原因；启动日志位于 `.local/phase534-*.log`。应用就绪检查为端口监听检查，不保证外部依赖始终健康。
 
-应用启动时 Flyway 自动验证并迁移配置的数据库；已有非 Flyway 管理的业务表时，先检查并解决冲突，切勿直接 baseline 或 clean。V1 使用 `utf8mb4_0900_as_cs`，状态列区分大小写；`DATETIME(3)` 由应用按 UTC 写入。
+## 验证与取舍
 
-## 数据库集成测试
+本轮完整隔离后端回归为 **207 tests、0 failures/errors/skipped**；前端类型检查、17 项测试和构建通过。详细命令、浏览器流程和数据清理见 [最终审验](docs/reviews/phase-5.3.4-final-review.md)。历史 Phase 2.2 的单轮本地 k6 测试在 10/50/100 VU 下记录 114.86/163.82/192.88 请求每秒，仅为当时短时闭环基线，不是生产容量或 SLA；其环境与其他实验不可直接合并。来源及原始日志可用性见 [实验结果](docs/35-experimental-results-and-evidence.md)。
 
-先确认 3308 空闲，创建独立测试容器与卷。其默认测试库为 `pulsepass_test`，不使用开发库：
+剩余限制包括：真实 A/B/C Benchmark 未完成；真实连续条件决策及真实结构化最终输出未验证；Token 是软预算；90 秒并非严格端到端 SLA；授权复核后仍有撤权竞态；购票未知结果意图不跨刷新持久化。Prometheus Server 外部抓取尚未验证。没有支付、自动运维、长期记忆或公网生产部署。
 
-```powershell
-docker compose --env-file .env -f infra/compose.test.yaml up -d
-docker compose --env-file .env -f infra/compose.test.yaml ps
-$env:TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3308/pulsepass_test'
-$env:TEST_DB_USERNAME = 'pulsepass' # 与 .env 的 MYSQL_USER 一致
-$env:TEST_DB_PASSWORD = Read-Host '测试数据库账户密码'
-Set-Location backend
-.\mvnw.cmd '-Dtest=SchemaConstraintsIT' test
-.\mvnw.cmd '-Dtest=ActivityTicketApiIT' test
-.\mvnw.cmd '-Dtest=PurchaseIT' test
-.\mvnw.cmd '-Dtest=CancellationIT' test
-```
+## 文档
 
-测试显式检查本地测试库名称与 MySQL 版本，执行 Flyway 迁移和校验；测试使用独立 fixture 和事务；Phase 4.1 审计测试有意保留专属样本，其他测试执行各自清理或回滚。数据库 DDL 不依赖事务回滚。停止测试容器可在项目根目录执行 `docker compose --env-file .env -f infra/compose.test.yaml stop`；卷保留。每个票种至多一条库存由唯一约束保证，但至少一条仍需后续业务事务保证。
+- [最终架构与交付](docs/34-final-architecture-and-delivery.md)
+- [实验成果和证据](docs/35-experimental-results-and-evidence.md)
+- [购票端](docs/32-frontend-ticketing-application.md) · [智能运营端](docs/33-intelligent-operations-dashboard.md)
+- [简历项目描述](docs/portfolio/resume-project.md) · [面试指南](docs/portfolio/interview-guide.md) · [演示脚本](docs/portfolio/demo-script.md)
+- [最终独立审验](docs/reviews/phase-5.3.4-final-review.md)
 
-## 目录
-
-- `backend/`：单体 Spring Boot 工程与测试。
-- `infra/compose.yaml`、`infra/compose.test.yaml`：隔离的开发和测试 MySQL 服务与命名卷。
-- `docs/`：业务与数据库设计及阶段审验。
-- `.env.example`：本地 Compose 配置模板，不含真实密码。
+本轮真实浏览器页面已验证，但截图未能持久化；仓库不引用不存在的截图。
