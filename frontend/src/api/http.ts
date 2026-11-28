@@ -12,15 +12,15 @@ export function message(error: unknown): string {
 }
 type Csrf = { token: string; headerName: string }
 async function csrf(): Promise<Csrf> { return request<Csrf>('/api/v1/auth/csrf') }
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 15000): Promise<T> {
   const headers = new Headers(options.headers)
   const method = (options.method ?? 'GET').toUpperCase()
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) { const token = await csrf(); headers.set(token.headerName, token.token) }
-  const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), 15000)
+  const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(path, { ...options, headers, credentials: 'same-origin', signal: controller.signal })
     if (!response.ok) {
-      let code = ''; try { const data = await response.json(); if (typeof data.error === 'string') code = data.error } catch { /* use status */ }
+      let code = ''; try { const data = await response.json(); if (typeof data.error === 'string') code = data.error; else if (typeof data.errorCode === 'string') code = data.errorCode } catch { /* use status */ }
       throw new ApiError(response.status, code, response.status >= 500)
     }
     if (response.status === 204) return undefined as T

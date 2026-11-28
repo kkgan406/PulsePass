@@ -1,0 +1,16 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { ApiError } from '../api/http'
+vi.mock('../api/admin',async(importOriginal)=>({...await importOriginal<typeof import('../api/admin')>(),execute:vi.fn(),ask:vi.fn()}))
+import { ask, display, execute, utcWindow } from '../api/admin'
+import { access, useAdmin } from './admin'
+import { useSession } from './session'
+beforeEach(()=>{setActivePinia(createPinia());vi.resetAllMocks()})
+describe('admin boundary',()=>{
+ it('allows only ADMIN and preserves missing values',()=>{expect(access(null)).toBe('login');expect(access({role:'USER'})).toBe('forbidden');expect(access({role:'ADMIN'})).toBe('allow');expect(display(null)).toBe('不可用');expect(display(0)).toBe('0');expect(()=>utcWindow('2040-01-01T00:00','2040-01-02T00:01')).toThrow()})
+ it('does not resurrect a late result after logout or identity change',async()=>{const s=useSession();s.user={userId:1,username:'test',role:'ADMIN'};const a=useAdmin();let resolve!:(v:any)=>void;vi.mocked(execute).mockReturnValue(new Promise(r=>resolve=r));const p=a.load('get_system_health');s.generation++;s.user=null;resolve({status:'OK',data:{mysql:'UP'}});await p;expect(a.panels.get_system_health).toBeUndefined()})
+ it('retains partial evidence and does not replace missing values with zero',async()=>{const s=useSession();s.user={userId:1,username:'test',role:'ADMIN'};const a=useAdmin();vi.mocked(execute).mockResolvedValueOnce({tool:'get_purchase_metrics',status:'PARTIAL',data:{created:null,replay:2}} as any).mockRejectedValueOnce(new ApiError(500,''));await a.load('get_purchase_metrics');await a.load('get_system_health');expect(a.panels.get_purchase_metrics?.status).toBe('PARTIAL');expect(display(a.panels.get_purchase_metrics?.data?.created)).toBe('不可用');expect(a.errors.get_system_health).toBe('获取失败')})
+ it('blocks concurrent submissions and preserves failed status',async()=>{const s=useSession();s.user={userId:1,username:'test',role:'ADMIN'};const a=useAdmin();let resolve!:(v:any)=>void;vi.mocked(ask).mockReturnValue(new Promise(r=>resolve=r));const p=a.run('hello');await a.run('again');expect(ask).toHaveBeenCalledTimes(1);resolve({status:'STOPPED',stopReason:'MODEL_ERROR'});await p;expect(a.state).toBe('ERROR')})
+ it('never promotes rejected findings and does not treat an ungrounded response as complete',async()=>{const s=useSession();s.user={userId:1,username:'test',role:'ADMIN'};const a=useAdmin();vi.mocked(ask).mockResolvedValue({status:'OK',groundingStatus:'GROUNDING_VALIDATION_FAILED',verifiedFindings:[{evidenceId:'E01',status:'VALUE_MISMATCH'}],evidence:[{evidenceId:'E01'}]} as any);await a.run('synthetic');expect(a.state).toBe('PARTIAL');expect(a.result?.verifiedFindings).toEqual([])})
+ it.each([[401,'FORBIDDEN'],[403,'FORBIDDEN'],[429,'BUSY'],[503,'DISABLED'],[null,'NETWORK_ERROR']] as const)('maps %s safely',async(status,expected)=>{const s=useSession();s.user={userId:1,username:'test',role:'ADMIN'};const a=useAdmin();vi.mocked(ask).mockRejectedValue(new ApiError(status,status===503?'AGENT_API_DISABLED':'',true));await a.run('test');if(status===401)expect(s.user).toBeNull();else expect(a.state).toBe(expected);expect(a.result).toBeNull()})
+})
