@@ -1,0 +1,63 @@
+import type { Diagnostics, Statistics } from '../api/monitoring';
+export const diagnostics: Diagnostics = {
+  health: {
+    status: 'UP',
+    service: 'UP',
+    database: 'UP',
+    observedAt: '2026-12-12T00:01:00Z',
+  },
+  pool: {
+    available: true,
+    observedAt: '2026-12-12T00:01:00Z',
+    active: 2,
+    idle: 3,
+    max: 10,
+    waiting: 1,
+    unavailableReason: null,
+  },
+  purchase: {
+    startedAt: '2026-12-12T00:00:00Z',
+    observedAt: '2026-12-12T00:01:00Z',
+    requests: 10,
+    newOrders: 3,
+    replays: 1,
+    businessRejections: 2,
+    inProgressResponses: 1,
+    systemFailures: 2,
+    inFlight: 1,
+    latencyCount: 9,
+    totalLatencyMillis: 90,
+    maxLatencyMillis: 20,
+    successRate: 0.5,
+    rejectionReasons: { LIMIT_REACHED: 2 },
+  },
+  purchaseWindow: 'SINCE_COLLECTOR_START',
+  latencyUnit: 'MILLISECONDS',
+  successRateIncludesReplay: true,
+  p95Available: false,
+};
+export const statistics: Statistics = {
+  observedAt: '2026-12-12T00:01:00Z',
+  page: 0,
+  size: 20,
+  totalElements: 1,
+  totals: {
+    totalStock: 10,
+    availableStock: 7,
+    confirmedOrders: 3,
+    cancelledOrders: 1,
+  },
+  items: [
+    {
+      eventId: 1,
+      eventName: '周末音乐会',
+      eventStatus: 'PUBLISHED',
+      ticketTypeId: 2,
+      ticketName: '普通票',
+      totalStock: 10,
+      availableStock: 7,
+      confirmedOrders: 3,
+      cancelledOrders: 1,
+    },
+  ],
+};

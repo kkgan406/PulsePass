@@ -1,0 +1,14 @@
+.local/
+.env
+.env.*
+!.env.example
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+.idea/
+.vscode/
+*.log
+

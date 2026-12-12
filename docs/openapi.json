@@ -1,0 +1,3178 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "PulsePass API",
+    "version": "0.7.0",
+    "description": "Authentication, ticketing, diagnostics/statistics and read-only Agent chat API consumed by the administrator workbench. Complete public A01-A07 acceptance remains in progress."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "SessionCookie": []
+    }
+  ],
+  "paths": {
+    "/api/auth/csrf": {
+      "get": {
+        "operationId": "getCsrfToken",
+        "summary": "Obtain a non-cacheable, session-bound CSRF token",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Browser keeps the session cookie; do not log the returned token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfToken"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "Authenticate with a local synthetic account",
+        "description": "Public operation requiring anonymous CSRF session cookie and token. Login rotates the session ID and invalidates the pre-login token. Submitted role or userId cannot override identity.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "example": "demo-user-1"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true,
+                    "description": "Use the locally configured synthetic password; never a real credential."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrentIdentity"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidCredentials"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuthUnavailable"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "summary": "Read the authenticated server identity",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrentIdentity"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "Invalidate the persisted authenticated session",
+        "description": "Requires a fresh CSRF token. GET never logs out. Old cookies no longer authenticate after success.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session and attributes invalidated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "LOGGED_OUT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "operationId": "listPublicEvents",
+        "summary": "Published and closed activities only; query parameters cannot reveal drafts.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventPageResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/api/events/{eventId}": {
+      "get": {
+        "operationId": "getPublicEvent",
+        "summary": "Published or closed details and ticket types; drafts return 404.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/admin/events": {
+      "get": {
+        "operationId": "listAdminEvents",
+        "summary": "All activity states, including drafts.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventPageResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createDraftEvent",
+        "summary": "Create a persistent draft.",
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/{eventId}": {
+      "get": {
+        "operationId": "getAdminEvent",
+        "summary": "Read activity details in any state.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "editDraftEvent",
+        "summary": "Partially edit a draft.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "409": {
+            "$ref": "#/components/responses/EventConflict"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/{eventId}/ticket-types": {
+      "post": {
+        "operationId": "createTicketType",
+        "summary": "Configure a ticket type on a draft.",
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/TicketResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "409": {
+            "$ref": "#/components/responses/EventConflict"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/{eventId}/ticket-types/{ticketId}": {
+      "patch": {
+        "operationId": "editTicketType",
+        "summary": "Partially edit a draft ticket type under the matching activity.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/TicketResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "409": {
+            "$ref": "#/components/responses/EventConflict"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketPatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/{eventId}/publish": {
+      "post": {
+        "operationId": "publishEvent",
+        "summary": "Publish a draft only if a real valid ticket type exists.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "409": {
+            "$ref": "#/components/responses/EventConflict"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/admin/events/{eventId}/close": {
+      "post": {
+        "operationId": "closeEvent",
+        "summary": "Close a published event; repeated close returns its existing closed result.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/EventRequestError"
+          },
+          "404": {
+            "$ref": "#/components/responses/EventNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/EventDependencyFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "409": {
+            "$ref": "#/components/responses/EventConflict"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/orders": {
+      "post": {
+        "operationId": "purchaseTicket",
+        "summary": "USER buys one ticket with persistent idempotency",
+        "description": "USER only; ADMIN cannot purchase. Identity and amount are server controlled. A valid request binds user + PURCHASE + case-sensitive Key to the positive ticket ID before business checks, even on business rejection. Success alone is cached indefinitely. Replays retain historical CONFIRMED result after cancellation. Retry unknown outcomes with the original Key and ticket ID. Binding transaction timeout is 5 seconds and execution transaction timeout is 8 seconds; lock contention may return REQUEST_IN_PROGRESS. No automatic second intent or expiry.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseRequest"
+              },
+              "example": {
+                "ticketTypeId": 101
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New order committed with stock and successful idempotency record.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Application-generated ID correlating this HTTP request with its completion log.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "boolean",
+                  "example": false
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReceipt"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Historical successful response; no new transaction.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "New application-generated ID for this replay request; historical receipt is unchanged.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "boolean",
+                  "example": true
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_IDEMPOTENCY_KEY, INVALID_PURCHASE_REQUEST or INVALID_REQUEST; no binding for invalid input.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "404": {
+            "description": "TICKET_TYPE_NOT_FOUND or EVENT_NOT_FOUND; valid parameters remain bound.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT, EVENT_NOT_ON_SALE, LIMIT_REACHED, OUT_OF_STOCK or REQUEST_IN_PROGRESS.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; outcome not confirmed to client, retry original Key.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE; retry original Key.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listOwnOrders",
+        "summary": "USER lists own confirmed and cancelled orders",
+        "description": "Identity is fixed by server session; userId query parameters cannot change ownership. Sorted by createdAt descending then orderId descending. Total and items are from one REPEATABLE READ snapshot.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current own order state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_PAGINATION or INVALID_REQUEST.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; recheck current state and retry the original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE; retry original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}": {
+      "get": {
+        "operationId": "getOwnOrder",
+        "summary": "USER reads current own order state",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unknown and foreign orders both return ORDER_NOT_FOUND."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current own order state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND; unknown and foreign orders are indistinguishable.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; recheck current state and retry the original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE; retry original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/cancel": {
+      "post": {
+        "operationId": "cancelOwnOrder",
+        "summary": "USER atomically cancels an own order and returns one stock",
+        "description": "No request body or Idempotency-Key required; submitted body fields do not determine user, role, status or stock. Requires current CSRF. First cancellation allowed strictly before event start using database time after event/ticket/order locks. Closed events and ended sales do not prevent cancellation. Already cancelled orders return the original persisted cancellation, even after event start, without another stock return. Cancellation and stock commit together. Original purchase Key still replays historical CONFIRMED receipt; a new Key can repurchase when sale conditions allow. Eight-second transaction/statement timeout is not an end-to-end HTTP deadline.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unknown and foreign orders both return ORDER_NOT_FOUND."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current own order state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND; no visible foreign order.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CANCELLATION_DEADLINE_PASSED or REQUEST_IN_PROGRESS; keep orderId and retry original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; recheck current state and retry the original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE; retry original operation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/diagnostics": {
+      "get": {
+        "operationId": "getOperationalDiagnostics",
+        "summary": "Read administrator-only runtime diagnostics",
+        "description": "ADMIN only. No-store response. Health validates application liveness and the real database access path. Pool counts are null with an explicit reason when unavailable. Components have separate observation times; this is not one atomic database snapshot. No order statistics or P95 in this version. Session authentication itself depends on MySQL.",
+        "responses": {
+          "200": {
+            "description": "Collected runtime snapshot; health may be DOWN or UNKNOWN without inventing zero metrics.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "503": {
+            "description": "DIAGNOSTICS_UNAVAILABLE or authentication dependency failure.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DiagnosticsError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; safe diagnostics failure.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/order-statistics": {
+      "get": {
+        "operationId": "getOrderStatistics",
+        "summary": "Read administrator-only persistent order and inventory aggregates",
+        "description": "ADMIN only; no-store. Optional eventId and ticketTypeId filters intersect. Only the four declared query parameters are accepted, once each; blanks, signs, decimals, duplicate or unknown keys and overflow are rejected before database reads. Includes draft/published/closed tickets. Counts use one read-only REPEATABLE READ snapshot; totals cover all filtered tickets, not just the page. Sorted by event ID then ticket ID. Empty filters or out-of-range pages are successful searches; out-of-range pages retain full filtered totals. No user/order/key data or revenue metrics.",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "ticketTypeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persistent current-state counts. No matches returns empty items and zero totals from the actual empty selection.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatisticsSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_STATISTICS_QUERY",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/SecurityRejection"
+          },
+          "500": {
+            "description": "INTERNAL_ERROR; no partial totals or raw exceptions.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DIAGNOSTICS_UNAVAILABLE or authentication dependency failure; never fabricated zero statistics.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DiagnosticsError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/agent/chat": {
+      "post": {
+        "operationId": "agentChat",
+        "summary": "Administrator read-only operational Agent",
+        "description": "Server identity, tools, provider and budgets cannot be overridden. No query parameters. Each request starts a new execution. Partial/failed executions preserve evidence. Model prose is never passed through. Request ID is application-generated and correlated with execution ID in safe logs.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A structured execution result. Read body status; HTTP 200 does not imply COMPLETE or verified model prose.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid question, JSON, duplicate or extra field, or query parameters.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator role and valid CSRF required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "application/json required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected host failure, safe error only.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Host dependency unavailable before a structured execution result.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "SESSION",
+        "description": "HttpOnly, SameSite=Lax cookie, 30-minute idle timeout, Secure for HTTPS. CSRF bootstrap may establish an anonymous session; me and logout require authentication."
+      },
+      "CsrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-TOKEN",
+        "description": "Current masked token returned by csrf, bound to the same session cookie."
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "Application-generated request UUID. Matches an error body where present; Agent success logs also correlate it with executionId.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "schemas": {
+      "CurrentUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ]
+          }
+        },
+        "example": {
+          "id": 7,
+          "username": "demo-user-1",
+          "role": "USER"
+        }
+      },
+      "CsrfToken": {
+        "type": "object",
+        "required": [
+          "headerName",
+          "token"
+        ],
+        "properties": {
+          "headerName": {
+            "type": "string",
+            "enum": [
+              "X-CSRF-TOKEN"
+            ]
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "AuthError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "UNAUTHENTICATED",
+              "INVALID_CREDENTIALS",
+              "CSRF_INVALID",
+              "FORBIDDEN",
+              "AUTH_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EventCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "description",
+          "location",
+          "eventStartsAt",
+          "saleStartsAt",
+          "saleEndsAt"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Must not be blank."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "eventStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "saleStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "saleEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          }
+        },
+        "description": "saleStartsAt < saleEndsAt <= eventStartsAt. Description may be empty but is required.",
+        "example": {
+          "name": "示例活动",
+          "description": "合成请求示例，实际演示请使用相对当前时间生成的数据",
+          "location": "示例会场",
+          "eventStartsAt": "2030-01-02T12:00:00Z",
+          "saleStartsAt": "2030-01-01T09:00:00Z",
+          "saleEndsAt": "2030-01-02T09:00:00Z"
+        }
+      },
+      "EventPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Must not be blank.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000,
+            "nullable": true
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "nullable": true
+          },
+          "eventStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision.",
+            "nullable": true
+          },
+          "saleStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision.",
+            "nullable": true
+          },
+          "saleEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision.",
+            "nullable": true
+          }
+        },
+        "description": "Draft only. Omitted or null fields remain unchanged; merged values must pass complete event validation.",
+        "example": {
+          "name": "更新后的活动名称"
+        }
+      },
+      "TicketCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "priceCent",
+          "totalStock"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "priceCent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalStock": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "description": "Integer cents only; free tickets are allowed. Available stock is assigned by the server.",
+        "example": {
+          "name": "普通票",
+          "priceCent": 19900,
+          "totalStock": 50
+        }
+      },
+      "TicketPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "nullable": true
+          },
+          "priceCent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "totalStock": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "nullable": true
+          }
+        },
+        "description": "Draft only; omitted or null fields remain unchanged. Draft total stock edits also set available stock to the new total.",
+        "example": {
+          "priceCent": 24900,
+          "totalStock": 100
+        }
+      },
+      "TicketView": {
+        "type": "object",
+        "required": [
+          "id",
+          "eventId",
+          "name",
+          "priceCent",
+          "totalStock",
+          "availableStock",
+          "purchasable"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "eventId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "priceCent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalStock": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "availableStock": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Never exceeds totalStock."
+          },
+          "purchasable": {
+            "type": "boolean",
+            "description": "Observed eligibility, not a guaranteed purchase result."
+          }
+        }
+      },
+      "EventView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "location",
+          "eventStartsAt",
+          "saleStartsAt",
+          "saleEndsAt",
+          "status",
+          "salesStatus",
+          "purchasable",
+          "observedAt",
+          "ticketTypes"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Must not be blank."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "eventStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "saleStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "saleEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "CLOSED"
+            ]
+          },
+          "salesStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "CLOSED",
+              "NOT_STARTED",
+              "ENDED",
+              "SOLD_OUT",
+              "ON_SALE"
+            ]
+          },
+          "purchasable": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timezone required; normalized to UTC microsecond precision."
+          },
+          "ticketTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketView"
+            }
+          }
+        },
+        "description": "Sales status uses database time. Availability is display information; the later purchase transaction is authoritative."
+      },
+      "EventPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "description": "Zero-based pages, stable descending event ID order, one consistent database snapshot."
+      },
+      "EventError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_EVENT_FIELDS",
+              "INVALID_EVENT_SCHEDULE",
+              "INVALID_EVENT_STATE",
+              "INVALID_TICKET_TYPE",
+              "INVALID_PAGINATION",
+              "INVALID_REQUEST",
+              "EVENT_NOT_FOUND",
+              "TICKET_TYPE_NOT_FOUND",
+              "NO_VALID_TICKET_TYPE",
+              "EVENT_FIELDS_FROZEN",
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PurchaseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticketTypeId"
+        ],
+        "properties": {
+          "ticketTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "PurchaseReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orderId",
+          "ticketTypeId",
+          "status",
+          "amountCent"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "maxLength": 40,
+            "example": "ORD-00000000-0000-4000-8000-000000000001"
+          },
+          "ticketTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED"
+            ],
+            "description": "Historical purchase result; current state may subsequently change."
+          },
+          "amountCent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OrderView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orderId",
+          "userId",
+          "ticketTypeId",
+          "amountCent",
+          "status",
+          "createdAt",
+          "cancelledAt"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "ticketTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "amountCent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "CANCELLED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC creation instant."
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "UTC first cancellation instant; null while confirmed."
+          }
+        }
+      },
+      "OrderPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RuntimeHealth": {
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "database",
+          "observedAt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN",
+              "UNKNOWN"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN",
+              "UNKNOWN"
+            ]
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabasePoolMetrics": {
+        "type": "object",
+        "required": [
+          "available",
+          "observedAt",
+          "active",
+          "idle",
+          "max",
+          "waiting",
+          "unavailableReason"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "idle": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "max": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "unavailableReason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "POOL_NOT_SUPPORTED",
+              "POOL_CLOSED",
+              "POOL_NOT_STARTED",
+              "POOL_METRICS_UNAVAILABLE",
+              null
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PurchaseMetricsSnapshot": {
+        "type": "object",
+        "required": [
+          "startedAt",
+          "observedAt",
+          "requests",
+          "newOrders",
+          "replays",
+          "businessRejections",
+          "inProgressResponses",
+          "systemFailures",
+          "inFlight",
+          "latencyCount",
+          "totalLatencyMillis",
+          "maxLatencyMillis",
+          "successRate",
+          "rejectionReasons"
+        ],
+        "properties": {
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "newOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "replays": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "businessRejections": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "inProgressResponses": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "systemFailures": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "inFlight": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "latencyCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalLatencyMillis": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          },
+          "maxLatencyMillis": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          },
+          "successRate": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Includes new orders and replays; excludes processing and in-flight requests; null for zero denominator."
+          },
+          "rejectionReasons": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "OUT_OF_STOCK": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "LIMIT_REACHED": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "EVENT_NOT_ON_SALE": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "TICKET_TYPE_NOT_FOUND": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "IDEMPOTENCY_CONFLICT": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "INVALID_REQUEST": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "OTHER": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DiagnosticsSnapshot": {
+        "type": "object",
+        "required": [
+          "health",
+          "pool",
+          "purchase",
+          "purchaseWindow",
+          "latencyUnit",
+          "successRateIncludesReplay",
+          "p95Available"
+        ],
+        "properties": {
+          "health": {
+            "$ref": "#/components/schemas/RuntimeHealth"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/DatabasePoolMetrics"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/PurchaseMetricsSnapshot"
+          },
+          "purchaseWindow": {
+            "type": "string",
+            "enum": [
+              "SINCE_COLLECTOR_START"
+            ]
+          },
+          "latencyUnit": {
+            "type": "string",
+            "enum": [
+              "MILLISECONDS"
+            ]
+          },
+          "successRateIncludesReplay": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "p95Available": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrderStatisticsTotals": {
+        "type": "object",
+        "required": [
+          "totalStock",
+          "availableStock",
+          "confirmedOrders",
+          "cancelledOrders"
+        ],
+        "properties": {
+          "totalStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "availableStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "confirmedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "TicketOrderStatistics": {
+        "type": "object",
+        "required": [
+          "eventId",
+          "eventName",
+          "eventStatus",
+          "ticketTypeId",
+          "ticketName",
+          "totalStock",
+          "availableStock",
+          "confirmedOrders",
+          "cancelledOrders"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "eventName": {
+            "type": "string"
+          },
+          "eventStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "CLOSED"
+            ]
+          },
+          "ticketTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "ticketName": {
+            "type": "string"
+          },
+          "totalStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "availableStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "confirmedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrderStatisticsSnapshot": {
+        "type": "object",
+        "required": [
+          "observedAt",
+          "page",
+          "size",
+          "totalElements",
+          "totals",
+          "items"
+        ],
+        "properties": {
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC collection-completion time, not a database commit watermark."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderStatisticsTotals"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketOrderStatistics"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DiagnosticsError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_STATISTICS_QUERY",
+              "DIAGNOSTICS_UNAVAILABLE",
+              "INTERNAL_ERROR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentChatRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S",
+            "description": "Nonblank text, counted in UTF-16 code units by the server. Entire UTF-8 JSON body <=8192 bytes. No query parameters or extra fields."
+          }
+        }
+      },
+      "AgentScalar": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          }
+        ],
+        "description": "Scalar or explicit null. Numeric facts are never coerced from strings."
+      },
+      "AgentTicketStatistics": {
+        "type": "object",
+        "required": [
+          "eventId",
+          "eventStatus",
+          "ticketTypeId",
+          "totalStock",
+          "availableStock",
+          "confirmedOrders",
+          "cancelledOrders"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "eventStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "CLOSED"
+            ]
+          },
+          "ticketTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "totalStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "availableStock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "confirmedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentOrderStatistics": {
+        "type": "object",
+        "required": [
+          "observedAt",
+          "page",
+          "size",
+          "totalElements",
+          "totals",
+          "items"
+        ],
+        "properties": {
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC collection-completion time, not a database commit watermark."
+          },
+          "page": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "enum": [
+              20
+            ]
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderStatisticsTotals"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/AgentTicketStatistics"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentPurchaseEvidence": {
+        "type": "object",
+        "required": [
+          "purchase",
+          "purchaseWindow",
+          "latencyUnit",
+          "successRateIncludesReplay",
+          "p95Available"
+        ],
+        "properties": {
+          "purchase": {
+            "$ref": "#/components/schemas/PurchaseMetricsSnapshot"
+          },
+          "purchaseWindow": {
+            "type": "string",
+            "enum": [
+              "SINCE_COLLECTOR_START"
+            ]
+          },
+          "latencyUnit": {
+            "type": "string",
+            "enum": [
+              "MILLISECONDS"
+            ]
+          },
+          "successRateIncludesReplay": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "p95Available": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executionId",
+          "evidenceId",
+          "callId",
+          "tool",
+          "arguments",
+          "status",
+          "observedAt",
+          "recordedAt",
+          "data",
+          "errorCode"
+        ],
+        "properties": {
+          "executionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidenceId": {
+            "type": "string",
+            "pattern": "^E[0-9a-f]{32}$"
+          },
+          "callId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "get_system_health",
+              "get_purchase_metrics",
+              "get_database_pool_metrics",
+              "get_order_statistics",
+              "get_operational_diagnostics"
+            ]
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              "ticketTypeId": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              }
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "FAILED"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Actual collection time; null for failed or composite observations. Composite component times remain inside data."
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeHealth"
+              },
+              {
+                "$ref": "#/components/schemas/DatabasePoolMetrics"
+              },
+              {
+                "$ref": "#/components/schemas/AgentPurchaseEvidence"
+              },
+              {
+                "$ref": "#/components/schemas/AgentOrderStatistics"
+              },
+              {
+                "$ref": "#/components/schemas/DiagnosticsSnapshot"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ],
+            "description": "Sanitized data selected by tool; null on FAILED. Names, identity and arbitrary text are omitted."
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null,
+              "TOOL_EXECUTION_FAILED",
+              "TOOL_TIMEOUT",
+              "OVERALL_TIMEOUT",
+              "EXECUTION_BUSY",
+              "INTERRUPTED",
+              "INVALID_TOOL_RESULT"
+            ]
+          }
+        }
+      },
+      "AgentFact": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidenceId",
+          "field",
+          "value",
+          "label",
+          "unit",
+          "observedAt",
+          "arguments",
+          "sourceFields"
+        ],
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "pattern": "^E[0-9a-f]{32}$"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AgentScalar"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "STATUS",
+              "BOOLEAN",
+              "CONNECTIONS",
+              "COUNT",
+              "RATIO_6DP",
+              "MILLISECONDS"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              "ticketTypeId": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              }
+            }
+          },
+          "sourceFields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AgentAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executionId",
+          "status",
+          "modelMode",
+          "answerMode",
+          "answer",
+          "facts",
+          "evidence",
+          "limitations"
+        ],
+        "properties": {
+          "executionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "COMPLETE",
+              "INCOMPLETE",
+              "FAILED"
+            ]
+          },
+          "modelMode": {
+            "type": "string",
+            "enum": [
+              "MOCK",
+              "REAL"
+            ]
+          },
+          "answerMode": {
+            "type": "string",
+            "enum": [
+              "VERIFIED_CLAIMS",
+              "DETERMINISTIC"
+            ]
+          },
+          "answer": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentFact"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/AgentEvidence"
+            }
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AgentError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_AGENT_QUESTION",
+              "AGENT_REQUEST_TOO_LARGE",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "CSRF_INVALID",
+              "AGENT_UNAVAILABLE",
+              "INTERNAL_ERROR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    },
+    "responses": {
+      "CurrentIdentity": {
+        "description": "Safe identity DTO, without credentials or internal authentication properties.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CurrentUser"
+            }
+          }
+        }
+      },
+      "InvalidCredentials": {
+        "description": "INVALID_CREDENTIALS; identical rejection for missing account and wrong password.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            },
+            "example": {
+              "code": "INVALID_CREDENTIALS",
+              "message": "账号或密码错误",
+              "requestId": "00000000-0000-4000-8000-000000000001"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "UNAUTHENTICATED; absent or expired authenticated session.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "SecurityRejection": {
+        "description": "CSRF_INVALID or FORBIDDEN; no unauthorized state change.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "AuthUnavailable": {
+        "description": "AUTH_UNAVAILABLE; authentication dependency failure without private details.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "EventRequestError": {
+        "description": "Invalid fields, JSON types, unknown properties or pagination.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventError"
+            }
+          }
+        }
+      },
+      "EventNotFound": {
+        "description": "Activity or ticket not found. Public reads also hide drafts with 404.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventError"
+            }
+          }
+        }
+      },
+      "EventConflict": {
+        "description": "Invalid transition, missing ticket type or frozen published configuration.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventError"
+            }
+          }
+        }
+      },
+      "EventDependencyFailure": {
+        "description": "Database dependency unavailable; no private details.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventError"
+            }
+          }
+        }
+      },
+      "EventResult": {
+        "description": "Current persisted result with observed display state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventView"
+            }
+          }
+        }
+      },
+      "TicketResult": {
+        "description": "Current persisted result with observed display state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/TicketView"
+            }
+          }
+        }
+      },
+      "EventPageResult": {
+        "description": "Current persisted result with observed display state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventPage"
+            }
+          }
+        }
+      }
+    }
+  }
+}
