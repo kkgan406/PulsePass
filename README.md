@@ -1,9 +1,11 @@
 # PulsePass — 高并发活动票务与智能运营 Agent 平台
 
-当前实施进度与运行入口：[Roadmap](docs/roadmap.md) · [运行说明](docs/running.md) · [接口契约](docs/api.md) · [测试报告](docs/test-report.md)。下文保留原始测验需求；当前实现范围以阶段记录为准。
+当前实施进度与运行入口：[Roadmap](docs/roadmap.md) · [运行说明](docs/running.md) · [接口契约](docs/api.md) · [测试报告](docs/test-report.md) · [性能报告](docs/performance.md) · [最终审验](docs/audit.md)。下文保留原始测验需求；当前实现范围以阶段记录为准。
 
 > High-Concurrency Event Ticketing & Agentic Operations Platform  
 > 实习开发测验 · Candidate Assignment · v1.0
+
+本地使用脚本：[初始化、启动、DeepSeek 配置及可视化压测](docs/local-quickstart.md)。
 
 ## 1. 项目背景
 

@@ -712,3 +712,174 @@ ClosedVuLoad 使用 Java 21 虚拟线程与闩锁统一开始，每个 VU 同时
 执行 python .local/evidence/m5.1-summary/extract-results.py 实际 PASS：核对红灯及八份最终 XML，归档 reports/、results.json，并从 short-run.json 原始样本用 Python Decimal 独立重算各阶段速率和三个分位，与 Java 汇总完全相同。架构、Roadmap、性能记录、测试报告及运行说明已同步。短样本只能证明链路和计算，不推断稳态性能；三档性能表仍 NOT RUN。
 
 全量后端、前端／浏览器、在线模型、资源／连接池采集、独立正式运行入口、10／50／100 VUs 与 M6 本轮 NOT RUN。Git 尚无提交，commit 为 NOT AVAILABLE。M5.1 仍进行中；下一行为为资源／连接池采集与正式运行入口，之后依次执行 M5.2 三档。
+
+## M5.1 第五个小步：资源与连接池单次采集
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-08、PP-12。只在 src/test 新增 LoadResourceProbe，先验证单次来源读取与未知状态，再接入已有短负载前后快照，不预建周期线程或将瞬时值称为峰值。
+
+先编写 LoadResourceProbeTest 11 项及可编译抛错骨架。红灯命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=LoadResourceProbeTest spotless:apply test。resources-red.log：11 个运行错误，均为 Load resource sampling not implemented；非环境、依赖、编译失败或未发现用例。最小实现后同命令 resources-green.log：2026-12-12 17:36:18 +08:00 BUILD SUCCESS，11 PASS。
+
+采集通过 ManagementFactory 读取当前 JVM CPU 累计纳秒／进程比例、堆使用／提交、非堆、OS 总／空闲内存视图，以及 OS／版本／架构、JVM 可用处理器数量、Java 版本。既有 RuntimeDiagnostics.pool 提供实际 Hikari 读数，不借用业务连接，不改池配置。CPU、内存、环境与池各自捕获 RuntimeException，单组失败为 null 和固定 READ_FAILED，不带原异常。负值、不支持值、非有限／越界 CPU 比例为未知；真实零值不改成未知。关闭池沿用原因和 null 计数。单元哨兵证明秘密异常原文不回显。
+
+已有 ClosedVuLoadHttpTest 追加每阶段计时回调外的资源前后快照及真实 JVM／池断言，保留原订单、统计和账本验证；是补充集成，不重复计作新集成或追认红灯。最终命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=LoadResourceProbeTest,PurchaseLoadSummaryTest,ClosedVuLoadTest,ClosedVuLoadHttpTest,PurchaseLoadResponseTest,PurchaseLoadResponseHttpTest,PurchaseLoadPlanTest,PurchaseLoadDataHttpTest,LedgerProbeRulesTest -Dload.vu.evidence=F:\job_project\PulsePass_V2\.local\evidence\m5.1-resources\short-run.json spotless:apply verify，显式 JDK 21 与 Docker Desktop Linux、Testcontainers 私有 MySQL。
+
+verify-green.log：2026-12-12 17:38:25 +08:00 BUILD SUCCESS，103 PASS（新增单元 11、旧相关 92），0 失败／错误／跳过，格式、编译和打包通过。短负载预热 2、正式 4 笔新成交，账本正确；四份真实资源快照验证 Windows 11／amd64、JVM 可用处理器 16、Java 21.0.13.1，Hikari max=10、各快照 active=0／idle=10／waiting=0。不能从这些前后读数推断运行中没有等待或峰值。
+
+执行 python .local/evidence/m5.1-resources/extract-results.py 实际 PASS，核对红绿、最终九份 XML、四份资源快照及短负载统计，归档 reports/、results.json。架构、Roadmap、性能记录、运行说明和测试报告已同步；没有删减或放宽断言，不重复累加各轮测试。
+
+sampledAt 为采集批次开始，组间顺序读取且池保留独立 observedAt，不是原子快照。CPU 比例统计窗口由 JVM／OS 决定，累计 CPU 不直接等于业务窗口耗时；堆／非堆不是进程 RSS，OS 内存不是 MySQL 容器资源。本短链路服务端、负载客户端和测试共用 JVM，读数含三者开销，不能称为独立服务器资源。
+
+未改生产业务、事务、锁序、幂等、安全、迁移或前端。周期／峰值采样、数据库容器 CPU／内存、正式入口、三档性能、全量后端、前端／浏览器、在线模型和 M6 本轮 NOT RUN。收尾核对时 HEAD 已存在：c8698354c24881e5d7edf476f8a408b318da1ae1（2026-12-12 15:34:47 +08:00，PulsePass_V2），本轮改动尚未提交；此前 NOT AVAILABLE 属于各自历史时点，不覆盖该提交或用户改动。M5.1 仍进行中，下一行为为有界周期采样及正式运行入口，之后进入 M5.2。
+
+## M5.1 第六个小步：有界周期资源记录
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-08、PP-12。仅在 src/test 新增 LoadResourceRecorder，复用单次资源采集器，验证串行调度、容量、失败记录及停止生命周期；不改产品接口、事务、锁序、幂等、安全、迁移或前端。
+
+先编写 8 项 LoadResourceRecorderTest 及可编译抛错骨架。红灯命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=LoadResourceRecorderTest spotless:apply test。recorder-red.log：8 项未通过（1 断言失败、7 运行错误），均因 Periodic resource recording not implemented，非依赖、环境、编译或未发现用例。最小实现后同命令 recorder-green.log：2026-12-12 17:46:59 +08:00 BUILD SUCCESS，8 PASS。随后只补容量标记精确断言并澄清串行测试名称，未删减或放宽断言。
+
+记录器只有一个调度线程，以 fixed-delay 串行采集，读取耗时后再等待间隔，不追赶、不扩容。输入限 1ms—10s 间隔、1—10000 次尝试、最多 10s 收尾。错误读取也消耗容量，达到上限自动停止并保留 capacityReached；异常或 null 为固定 RESOURCE_SAMPLE_FAILED，后续采集继续，不传播原文。每项保存 UTC 起始、单调偏移、采集耗时和快照／错误码。
+
+close 取消调度并中断在途读，有界等待真实退出，观察到停止后返回的结果丢弃并计数。停止失败永久拒绝发布记录，即使底层稍后返回也不追认成功；重复正常关闭幂等，调用线程中断保留。只有成功 close 且确认退出后才能取得不可变结果，不能把运行中列表作为最终证据。单元用闩锁及有界等待验证，忽略中断的测试边界在 finally 释放并有界等待收尾，不强制停止个人线程或服务。
+
+既有 ClosedVuLoadHttpTest 追加每阶段周期记录，不重复计作新增集成或追认红灯。保留原四份前后快照与所有订单、汇总及账本断言；每阶段先启动记录器并有界等首次采集，再执行两用户 100ms 窗口，负载后先关闭记录器再读稳定账本。配置 25ms fixed-delay、32 次容量、2s 收尾。本轮预热／正式保留 2／1 条周期记录，成交 2／4，六笔订单与账本一致。
+
+最终命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=LoadResourceRecorderTest,LoadResourceProbeTest,PurchaseLoadSummaryTest,ClosedVuLoadTest,ClosedVuLoadHttpTest,PurchaseLoadResponseTest,PurchaseLoadResponseHttpTest,PurchaseLoadPlanTest,PurchaseLoadDataHttpTest,LedgerProbeRulesTest -Dload.vu.evidence=F:\job_project\PulsePass_V2\.local\evidence\m5.1-recorder\short-run.json spotless:apply verify；显式 JDK 21 与 Docker Desktop Linux、Testcontainers 私有 MySQL。verify-green.log：2026-12-12 17:49:43 +08:00 BUILD SUCCESS，111 PASS（新单元 8、旧相关 103），0 失败／错误／跳过，格式、编译及打包通过，各轮不重复累加。
+
+执行 python .local/evidence/m5.1-recorder/extract-results.py 实际 PASS，核对红绿、最终十份 XML、周期记录时序／容量／丢弃数、真实资源和交易数，归档 reports/、results.json。架构、Roadmap、性能记录、运行说明和测试报告已同步。短窗口与慢读可能留下覆盖空隙；初始读在窗口前，停止时在途读可能丢弃，不保证每个区间命中或取得峰值，交易 measurementComplete 不替代资源覆盖判定。
+
+全量后端、前端／浏览器、在线模型、数据库容器 CPU／内存、正式运行入口、三档性能及 M6 本轮 NOT RUN。当前 HEAD 为 c8698354c24881e5d7edf476f8a408b318da1ae1，本轮工作未提交，不覆盖已有提交或用户改动。M5.1 仍进行中，下一行为为正式运行入口及隔离部署的资源记录，然后进入 M5.2。
+
+## M5.1 第七个小步：可复现负载入口与默认 SMOKE
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-06、PP-07、PP-08、PP-11、PP-12。补入口模式规则、显式 Maven profile、PowerShell 启动脚本与隔离执行用例，连接已验证的意图、分类、VU、统计和采集支撑，不改生产交易、安全、迁移或前端。
+
+先编写 PurchaseLoadOptionsTest 17 项及可编译骨架。红灯命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=PurchaseLoadOptionsTest spotless:apply test。options-red.log：17 项未通过（13 断言失败、4 运行错误），原因均为 Load run options not implemented，非环境、编译或依赖失败。最小实现后同命令 options-green.log：2026-12-12 17:58:08 +08:00，17 PASS。
+
+默认 SMOKE 为 2 VUs、1s 预热／2s 正式计时、每阶段 128 票种；FORMAL 仅支持 10／50／100，固定 10s／30s、默认每阶段 2048 票种。数据容量限定 32—8192，模式／档位／容量在分配自定义负载数据前校验；不读取或输出无关属性。脚本由仓库位置计算路径、可选 Maven 缓存，不固化本机 JDK 或缓存路径。只有显式 purchase-load profile 才执行 PurchaseLoadIT，普通启动及默认单元测试不启动负载。
+
+PurchaseLoadIT 使用 Testcontainers 新建私有 MySQL、正式迁移及服务，生成 200 独立合成账号、一个热点活动、预热／正式互斥票种，每票种库存为 VUs。每名 VU 独立登录与准备 CSRF，计时内只作购票意图／HTTP／分类。保留原采集和交易门禁，负载及资源均收尾后读取稳定账本；逐新订单核对数据库用户、票种和金额，预热不得消耗正式票种。每次归档独立 UUID 目录，阶段结果先写入再断言，普通异常／断言失败保留 FAILED 和已有结果；不宣称硬杀进程一定执行 finally。
+
+入口属于既有组件工程连接，未人为制造独立业务红灯。相关命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=PurchaseLoadOptionsTest,LoadResourceRecorderTest,LoadResourceProbeTest,PurchaseLoadSummaryTest,ClosedVuLoadTest,ClosedVuLoadHttpTest,PurchaseLoadResponseTest,PurchaseLoadResponseHttpTest,PurchaseLoadPlanTest,PurchaseLoadDataHttpTest,LedgerProbeRulesTest spotless:apply verify。related-green.log：2026-12-12 18:02:01 +08:00 BUILD SUCCESS，128 PASS（新 17、旧 111），0 失败／错误／跳过，格式、编译及打包通过。archive-related.py 实际 PASS，在后次执行前归档十一份 XML，不混入陈旧报告。
+
+随后实际执行 scripts/run-purchase-load.ps1 -MavenRepository C:\Users\gank\.m2\repository，显式本机 JDK 21、Docker Desktop Linux；脚本使用默认 SMOKE。smoke-green.log：2026-12-12 18:04:26 +08:00 BUILD SUCCESS，Failsafe 入口 1 PASS，Surefire 参数 17 项重复 PASS，不与前面 128 重复累加。
+
+运行 UUID 7a3b1185-33b1-42a4-b2f8-c2cce7b4f6a3，2 VUs、200 账号、256 票种，1s 预热成交 30、2s 正式计时成交 55，85 个新订单唯一且与数据库归属／金额／票种一致；库存与有效持有通过，资源周期读数 2／3 条，未耗尽容量。数据库版本／容器标识、池配置、JVM 最大堆、两阶段原始样本、统计、资源及账本在原始 .local/evidence/purchase-load/<UUID>/run.json。服务端、负载驱动和 JVM 采样共进程，部署限制明确，不称为独立压测机。
+
+执行 python .local/evidence/m5.1-entry/extract-results.py 实际 PASS，核对红绿、十一份相关 XML和单独两份脚本 XML，复制 smoke-run.json，独立以 Decimal 重算速率／分位及累计账本计数，生成 results.json。架构、Roadmap、运行说明、性能记录和测试报告同步。SMOKE 中“正式计时”只指第二阶段，不等于 FORMAL 三档。
+
+数据库容器 CPU／内存、三档 FORMAL、入口故障触发／硬杀归档、全量后端、前端／浏览器、在线模型及 M6 本轮 NOT RUN。当前 HEAD 为 c8698354c24881e5d7edf476f8a408b318da1ae1，本轮未提交，保护已有提交和用户改动。M5.1 仍进行中，下一行为为数据库容器资源记录及入口证据核对，再依次执行 M5.2 三档。
+
+## M5.1 第八个小步：数据库容器资源与阶段退出
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-08、PP-12。新增 ContainerResourceProbe，只对本次 Testcontainers MySQL 读 stats；容器 ID 来自夹具，格式校验不冒充归属授权，没有外部地址或用户容器参数。生产业务、锁序、幂等、安全、迁移和前端均未修改。
+
+先写 15 项 ContainerResourceProbeTest 与可编译骨架。红灯命令：mvn -B -ntp -f backend/pom.xml -Dmaven.repo.local=C:\Users\gank\.m2\repository -Dtest=ContainerResourceProbeTest spotless:apply test。container-red.log：15 项未通过（4 断言失败、11 运行错误），均因 Container resource sampling not implemented，非环境或编译失败。最小实现后 container-green.log：2026-12-12 18:12:59 +08:00，15 PASS。
+
+适配器经现有 Docker Java 客户端发送 no-stream stats，等待结果最多 3 秒，关闭命令与回调而不关闭共享客户端。失败／超时／中断返回固定码与 null，保留中断。快照包含容器／系统 CPU 当前及上次计数、两次 Docker 时间、在线 CPU 数、内存 usage／limit、应用观测时刻。CPU 百分比按差分与在线 CPU 数计算，6 位 HALF_EVEN，单核 100%、多核可超过 100%；计数回退、时间无效、零系统差分或 CPU 数未知则不可计算。真实零值保留，原始异常与非法时间不回显。内存 usage 含缓存，不称为 RSS，配置 memory／nanoCPU／quota／period 另行归档。
+
+为复用有界生命周期，将 LoadResourceRecorder 的样本载荷必要泛型化，调度算法不变，原八项生命周期测试及全部相关断言保留。PurchaseLoadIT 增加独立容器记录器、阶段前后快照和采样归属／内存校验；继续保留交易、JVM、池与账本验证。相关命令为此前定向列表前增加 ContainerResourceProbeTest，spotless:apply verify；related-green.log：2026-12-12 18:15:39 +08:00，143 PASS（新 15、旧 128），0 失败／错误／跳过，格式、编译及打包通过。archive-related.py 实际 PASS，先归档十二份 XML再运行入口。
+
+实际再次执行 scripts/run-purchase-load.ps1 -MavenRepository C:\Users\gank\.m2\repository，显式 JDK 21 与 Docker Desktop Linux，默认 SMOKE。smoke-green.log：2026-12-12 18:17:34 +08:00 BUILD SUCCESS，入口 1 PASS、参数 17 重复 PASS，不与相关 143 累加。运行 42d1ac9d-6f66-47af-921d-6b8327e60548，预热／正式计时成交 25／41，容器周期样本 1／2，前后资源及配置齐全，66 笔新订单与稳定账本正确。
+
+执行 python .local/evidence/m5.1-container/extract-results.py 实际 PASS，归档相关与单独脚本 XML、smoke-run.json、results.json，并从 Docker 原始计数独立重算 CPU。资源时间、口径、采样覆盖限制已写入设计和性能记录。超时与依赖故障仅作单元边界验证，未实际关闭 Docker或停止个人容器；不承诺底层传输一定可被强制中断。
+
+M5.1 门禁完成，随后依次执行 M5.2 的 10／50／100 VUs FORMAL，当前先启动 10 VUs，不预填性能。Docker 故障注入、全量后端、前端／浏览器、在线模型和 M6 本步 NOT RUN；HEAD c8698354c24881e5d7edf476f8a408b318da1ae1，本轮未提交。
+
+## M5.2：依次执行正式 10／50／100 VUs
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-06、PP-07、PP-08、PP-11、PP-12。M5.1 的容器资源和证据门禁完成后，按顺序调用已验证脚本，不新增业务实现或制造无意义红灯。
+
+实际命令分别为 scripts/run-purchase-load.ps1 -Mode FORMAL -Vus 10、50、100，均附加 -MavenRepository C:\Users\gank\.m2\repository，显式本机 JDK 21、Docker Desktop Linux。每档一个不同 Testcontainers MySQL，200 个准备账号、4096 个票种、单热点活动、每票种库存为 VUs。登录／CSRF／数据准备在计时外，每档预热 10s、测量准入 30s，截止后不新发，收尾完成再读稳定账本。
+
+| VUs | Maven 完成（+08:00） | 运行 UUID | 预热／测量成交 |
+| --- | --- | --- | --- |
+| 10 | 18:22:29 | 1eca15a3-ce23-4810-a049-5230d5a82f02 | 208／654 |
+| 50 | 18:26:46 | 01b9fbf2-24f2-4c27-b5e8-626fae8062c5 | 259／786 |
+| 100 | 18:30:37 | 74ad9b07-9cea-444d-962b-4856be1fba0c | 306／820 |
+
+三份日志 formal-10.log／formal-50.log／formal-100.log 均 BUILD SUCCESS，每档入口 1 PASS、0 失败／错误／跳过；参数单元 17 每档重复 PASS，不累计成新增 51 项。配置与 Java 格式／编译／打包由脚本 verify 实际通过。前档 XML和原始结果在开始后档前归档，避免同名报告覆盖；每次数据库／运行 ID不同，不使用个人数据。
+
+每个样本均为独立新确认订单；系统失败、业务拒绝、重放、处理中、认证／协议／传输未知全为零。测量阶段新增 654／786／820，合计 2260；连同预热三库共 3033。逐新订单核对数据库用户、票种和成交金额，阶段间无正式库存预占，库存边界、库存＋确认订单＝总库存及唯一有效持有均通过。
+
+每档结束执行 python .local/evidence/m5.2/archive-run.py <VUs> <实际 UUID>，三次实际 PASS；保留原始 run.json、参数及入口 XML和 results.json。脚本独立重算速率、nearest-rank 分位及 Docker CPU，并核对所有样本时间、类别、唯一订单和账本累计。原始目录 .local/evidence/purchase-load/<UUID>/，每档副本在 .local/evidence/m5.2/vus-*。
+
+## M5.3：瓶颈分析与必要修复判定
+
+同日，关联 PP-08、PP-12，仅分析实际读数，不改实现。速率为 21.17／24.11／25.60 新订单/s，P95 为 1.42／3.14／5.12s；实际观测分母包含收尾，为 30.8911861／32.5962643／32.0353253s，没有将全部迟到成交除以名义 30s。池 max=10，活跃观测最大都为 10，等待为 0／40／90。并发提高伴随排队和延迟增长，吞吐增长有限，与统一活动锁和共享池边界一致；未采 SQL 锁等待或 I/O 剖析，不将延迟完全归因于单一原因。
+
+资源快照中的容器 CPU 观测最大为 68.96／97.65／148.50%，按单核 100% 计，不能解释为整机 CPU 百分比。内存和池值为阶段采样生命周期的观测最大，非瞬时峰值保证；JVM 与负载驱动共进程，数据库位于同机 Docker Desktop。没有复现需要修复的业务缺陷，无额外业务代码或修复红灯；保留当前一致性基线，不为更高 RPS削弱规则。
+
+## M5.4：相关回归与真实性检查、M5 退出
+
+同日，关联 PP-12。此前相关 143 PASS（18:15:39）后，负载支撑及生产实现均未改；三档入口和参数重复回归已通过，不无因重复无关检查，也不将相关 143 冒称全量后端。本轮 git diff --numstat -- backend/src/main 无输出，确认未改生产业务。
+
+实际执行 Docker 只读环境记录：Engine 29.9.2，16 逻辑处理器、8013565952 字节内存视图，Docker Desktop；原文保留 docker-environment.log。应用 Windows 11／amd64、Java 21.0.13.1、Spring Boot 3.5.7，数据库 MySQL 8.4.7。池 max／minIdle=10／10、连接获取30000ms、校验5000ms；每档 JVM 最大堆、容器配置限制及数据规模均在原始结果中，没有为不同档位改配置。
+
+执行 python .local/evidence/m5.2/summarize.py 实际 PASS，核对三容器／UUID 不重复、Docker 容器 ID 与实际日志一致、原始文件 SHA-256 一致，生成 summary.csv 和总 results.json。各档的统计、Docker CPU 和稳定账本已独立复算；性能表、资源表、方法限制和运行索引写入 docs/performance.md，Roadmap、架构、运行说明、测试报告与 README 导航同步。
+
+M5 门禁完成：三档真实负载、完整新交易、资源／池变化、账本一致性和真实性证据齐全。SQL 锁／I/O 专项剖析、独立压测机、性能多轮与置信区间、全量后端、前端／浏览器重跑、在线模型及 M6 本轮 NOT RUN。当前 HEAD c8698354c24881e5d7edf476f8a408b318da1ae1，本轮未提交；不覆盖用户已有提交。下一步严格进入 M6.1 干净环境启动，再做关键链路复现与独立审验。
+
+
+## M6.1：干净源码副本、空库与打包启动
+
+日期：2026-12-12（Asia/Shanghai），关联 PP-01、PP-11、PP-12。新增可选标准库 Python 审验入口 scripts/verify-clean-startup.py 和无秘密的 .env.example；修正运行说明中过期阶段描述，以及架构把推荐 Compose 误写为已经提供的表述。工程启动验证不新增业务规则，不制造业务红灯。
+
+实际执行 python scripts/verify-clean-startup.py --maven-repository C:\Users\gank\.m2\repository，使用 Java 21、Node/npm、Docker Desktop Linux；复用主机工具链和依赖缓存。运行 c2990f74-1cee-4737-b996-d861fb59680b，在新源码目录重新 Maven verify（仅选择 ApplicationSmokeTest，1 PASS）、npm ci 和 npm run build。后端构建完成于 18:45:00 +08:00，结果证据落盘时间为 18:46:35 +08:00。
+
+十项工程检查全部 PASS：新源码／新产物、后端与前端构建、私有空库、普通 JAR 七条迁移且不自动 seed、显式 seed 重复保留、真实 Vite 同源代理与未认证 401、普通 JAR 重启保留、所属进程停止和所属容器移除。账号203、活动1、票种2、订单0，重复操作比较计数、ID 累计与库存摘要。私有临时凭据文件已移除，cleanupErrors 为空；原有 5173 服务未停止，Vite 实际选择可用端口。
+
+证据目录 .local/evidence/m6.1/c2990f74-1cee-4737-b996-d861fb59680b，包含 results.json、source-manifest.json、原始日志、reports 下冒烟 XML及原始 verified-app.jar（SHA-256：214531001476bbcfa29efb07eac39ff4db7b6debd032eb69f637cb30be89aa77）。未声称新机器、Compose、生产、在线模型或完整回归；下一步 M6.2。
+
+
+## M6.2：关键链路与最终分层回归
+
+日期：2026-12-12，关联 PP-01—PP-12、F01—F04、S01—S03、C01—C06、I01—I04、A01—A07。M6.1通过后在同一新源码副本执行完整 Maven verify，未加test筛选，另配置 agent.acceptance.evidence 导出安全场景。本机Java21／Docker和Maven缓存沿用前文，产品代码未修改，不制造新业务红灯。
+
+backend-full.log：19:08:08 +08:00 BUILD SUCCESS，671项／72类，0失败／错误／跳过。执行 python .local/evidence/m6.2/verify-evidence.py --archive-backend，归档全部原始XML后才运行浏览器，防止冒烟报告覆盖全量证据。A01—A07本轮21场景均通过，businessRowsUnchanged为true；独立JVM恢复首PID42180、后PID15152，旧进程退出，原会话／订单恢复200，冲突409，库存49、订单1，已另存process-restart。
+
+前端先有一次日志路径错误导致命令未启动，记录frontend-command-not-run.txt为NOT RUN，不作为测试失败或业务红灯。改用绝对证据路径后，在副本frontend执行 npm run test -- --reporter=json --outputFile=<本轮证据目录>/frontend-results.json、npm run lint、npm run format:check；18:51:48开始，156项／13文件PASS，lint／格式PASS。类型检查及构建在M6.1重新npm ci后已通过，产品文件未改，不重复构建。
+
+随后实际执行 mvn -B -ntp -f <副本>/backend/pom.xml -Pbrowser-e2e -Dtest=ApplicationSmokeTest -Dbrowser.run-id=m62-final verify，附加本机maven.repo.local并把PLAYWRIGHT_BROWSERS_PATH指向已有缓存。19:10:16 +08:00 BUILD SUCCESS，真实Chromium8项PASS，无意外／跳过／重试；额外ApplicationSmokeTest1及LoginBrowserIT编排1分别PASS，不加进671。端口4173事前为空，真实后端／Vite代理／私有MySQL，接口未拦截。编排末尾库存及唯一有效持有通过。已查看本轮Agent窄屏与完整订单截图，明确MOCK／不完整／确定性回退状态，不冒称在线结果。
+
+证据均在.local/evidence/m6.2：backend-reports、backend-results.json、frontend-results.json与检查日志、agent-cases、process-restart、browser、browser-reports、browser-smoke.xml和完整Maven日志。执行 verify-evidence.py --final 实际PASS：复算原始JAR哈希、216产品文件与根工作区一致、前端结果、21场景当前执行引用／JSON指针事实值及失败非零值、后端XML与8项浏览器统计。无生产业务修改、无需修复红灯。
+
+## M6.3：证据复核、文档与交付收口
+
+同日，关联PP-12。新增docs/audit.md，逐项列出P0、F/S/C/I/A的实现与测试证据、环境／命令、HEAD和未提交边界、AI辅助范围及人工核验未执行。修正运行说明八项浏览器入口和历史接口小步措辞、Roadmap里Compose的可选属性、测试报告顶端过期范围；README增加最终审验链接，原始业务正文保留。
+
+再次实际运行M3.5 extract-results.py和M5.2 summarize.py，历史三轮／15场景与三档独立FORMAL证据PASS；只是复查归档，未重新运行并发或压测。只读docker ps核对两份最终Maven日志中的容器及M6.1私有运行容器，共41个所属MySQL标识均已移除，未停止其他服务。原始启动JAR单独归档，不能拿重打包JAR冒充原件。
+
+最终文档链接、OpenAPI JSON、启动脚本语法、git diff --check与源文件／原始JAR哈希检查归档至final-state.json；HEAD仍为c8698354c24881e5d7edf476f8a408b318da1ae1，M5／M6尚未提交，没有自动提交／推送。M6与P0基本验收完成；在线LLM、新机器／生产／Compose／TLS部署、独立压测机、SQL锁／I/O专项、人工／第三方审查及可选录屏NOT RUN。既有Flyway版本提示及性能排队限制如实保留，不进入P1/P2。
+
+最终 diff 检查首次发现本轮修改的测试报告范围行含 Markdown 行尾双空格；已移除该行多余空格后重验，不涉及业务代码或断言。
+
+
+## L1：用户追加的本地初始化入口
+
+2026-12-12，关联PP-01、PP-11、PP-12。用户要求初始化脚本、账号密码、启动及DeepSeek配置和可视化压测，先在Roadmap补充L1—L4顺序。新增scripts/init-local.ps1及local_runtime.py工程包装，复用已有Flyway、非Web seed和BCrypt实现，不新增业务或第二套手写SQL，不制造业务红灯。
+
+实际执行init-local.ps1，显式选择本机Java21和Maven缓存；新建带本项目归属标签的MySQL8.4.7及持久卷，随机本机数据库端口、合成初始密码。连续两次初始化后只读核对203账号／1活动／2票种／0订单；后续数据库停止恢复又执行第三次，数据保持，密码未被重置。密码只在初始化终端按用户要求输出，运行状态位于Git忽略的.local/dev/runtime.json；临时mysql-private.env已删除。此步使用已构建且比main/pom新的JAR，未声称重新构建或执行后端全量测试；缺失／过期产物时包装才运行ApplicationSmokeTest verify。
+
+## L2：本地启停、网址与在线配置
+
+同日，关联PP-01、PP-09—PP-12。新增start-local.ps1、stop-local.ps1；普通启动不seed，后台子进程使用隐藏窗口，等待真实后端／Vite代理就绪再输出地址。端口8080／5173已占用，实际使用8081／5174，未停止原服务。先后验证前后端停止／重启，以及所属数据库停止后重启，持久卷保留；最后保持本次服务运行。脚本记住所选Java21路径，不将本机绝对路径写入源码。
+
+通过真实Cookie＋CSRF、实际Vite代理分别登录demo-admin及demo-user-1／2，核对ADMIN／USER和当前身份；匿名me401、公开活动与页面200通过。证据.local/evidence/local-scripts/login-results.json、verify-login.py、runtime-results.json。当前服务明确MOCK；启动默认REAL，支持隐藏输入、PULSEPASS_LLM_API_KEY或DEEPSEEK_API_KEY，默认deepseek-chat；Key不作为命令参数、不保存到状态或前端环境。用户未提供真实Key，在线调用NOT RUN，不用假Key冒充在线验证。
+
+## L3：压测状态投影与只读可视化
+
+同日，关联PP-08、PP-12。先写9项状态规则测试和可编译骨架，python -m unittest discover -s scripts -p test_load_dashboard.py实际红灯9项均因Load dashboard status projection not implemented，非环境失败。最小投影后9项绿灯。覆盖运行中临时FAILED不误判、Maven失败覆盖临时PASS、最终证据缺失不成功、只计真实purchase_completed日志、不回显日志秘密、未知指标不补零、测量摘要不混预热。工程HTTP／页面复用此投影，不修改PurchaseLoadIT或产品指标口径。
+
+新增run-load-dashboard.ps1、stop-load-dashboard.ps1、load_dashboard.py和只读HTML；仅绑定127.0.0.1，默认8090。每次独立输出目录和新Testcontainers数据库，Maven purchase-load profile只执行参数17项及负载入口1项；负载始终MOCK，不接演示库。页面从完成日志及阶段归档展示状态、计数、累计图、测量RPS／新成交／P50／P95／P99，失败门禁真实，未知显式。阶段仅声明可观察到的范围，不伪造精确进度。
+
+第一轮SMOKE运行83c0a5fb-9aa8-4415-90d7-aaeb3ad9db65的看板包装，预热32／测量40新成交、P95 459.7543ms，所有门禁通过。真实Chromium桌面及390px窄屏、页面无脚本错误、实际数值展示通过，截图已查看；未拦截状态接口。首次普通沙箱访问本机8090超时，属于网络访问环境限制；授权读取后实际RUNNING、新成交32及最终PASS可见，未把超时记为业务红灯或篡改结果。
+
+补充进程归属缺陷复现：保存的创建时间未知且当前查询同为None时原包装会尝试taskkill。先写3项归属测试，process-guard-red.log实际1失败／2通过；随后禁止未知创建时间授权终止，python-green.log合并12项PASS。PID复用不终止、相同PID及创建时间才终止所属树。同步在环境中隔离DeepSeek别名、原子写看板状态，并修正窄屏表格与单点图显示；后端业务／事务／锁／幂等／Agent实现未修改。
+
+停止第一轮看板后，第二轮实际启动af28b906-493e-4033-8c63-811e3d8202b6包装，底层负载UUID2ceb4d8f-e1c4-4741-b86f-9a5b8d63c252。19:34:08 +08:00 BUILD SUCCESS，参数17重复PASS、负载1PASS；预热16／测量19，测量阶段RPS9.098005、P95为526.3018ms。该SMOKE不是FORMAL性能报告，不和历史三档作容量对比。第一轮证据保留first-smoke；第二轮JSON、原始Maven日志／run.json及两份XML均归档。verify-dashboard.py独立比较看板测量值与原始MEASURED，并核对累计日志新成交等于预热加测量；真实Chromium再次桌面／窄屏PASS，查看了最终截图。
+
+## L4：交付记录与检查
+
+同日，新增docs/local-quickstart.md，说明初始账号来源、持久库、端口选择、启停、Key隐藏配置、MOCK／REAL、单档FORMAL参数及看板真实口径；.env.example只有占位说明。README、架构、运行、Roadmap和测试报告同步。当前网址：前端http://127.0.0.1:5174，后端http://127.0.0.1:8081/api/events，看板http://127.0.0.1:8090。
+
+最终只读验证本次前后端PID及创建时间仍匹配、前端与公开API200、临时凭据文件移除、第二轮负载MySQL已自动清理，演示库仍203／1／2／0，未受压测影响，runtime-results.json PASS。本轮Python12项、两次SMOKE入口／参数及真实新看板浏览器验证均PASS；完整671／156／8系统回归、三档FORMAL重跑、真实在线模型本轮NOT RUN，未冒称重跑。历史M6审验保留当时文件快照范围，新追加脚本以本节和.local/evidence/local-scripts为准，未自动提交／推送。

@@ -1,6 +1,6 @@
 # 当前工程运行说明
 
-适用阶段：M4.2 完成。当前提供认证、活动浏览与详情、购票、本人订单及取消重购、管理员活动管理和运行监控页；并发三轮、恢复、购票指标、真实诊断与持久化聚合已接入验证。Agent 尚未实现，下一步为 M4.3。根 README.md 保留原始需求正文。
+适用阶段：M1—M6 已完成，P0 基本验收通过；最终结果与未验证边界见 [审验报告](audit.md)。已提供认证、票务与管理页面、运行监控、受控 Agent 工作台、并发／恢复验收和三档真实压测；各阶段证据见 Roadmap、测试报告及性能报告。根 README.md 保留原始需求正文。
 
 ## 环境
 
@@ -75,7 +75,7 @@ SESSION Cookie 对应的服务端状态由 MySQL 保存，空闲超时 30 分钟
 
 前置条件：Java 21、Maven、Node、Docker Engine，frontend 已执行 npm ci；在 frontend 下执行 npx playwright install chromium 安装锁定测试版本对应的浏览器。
 
-在根目录执行 mvn -f backend/pom.xml -Pbrowser-e2e verify，即运行后端完整测试及 LoginBrowserIT 编排的七项 Chromium 测试（五项登录、一项只读监控、一项扩展到监控核验的完整票务链路）。执行环境中需能访问 Docker；当前上下文无法自动识别时按前文设置 DOCKER_HOST。无需手动配置测试库或测试密码，也不需要先启动个人开发服务。
+在根目录执行 mvn -f backend/pom.xml -Pbrowser-e2e verify，即运行后端完整测试及 LoginBrowserIT 编排的八项 Chromium 测试（五项登录、一项只读监控、一项完整票务链路、一项 Agent 工作台）。执行环境中需能访问 Docker；当前上下文无法自动识别时按前文设置 DOCKER_HOST。无需手动配置测试库或测试密码，也不需要先启动个人开发服务。
 
 编排器通过 Testcontainers 新建空 MySQL，再启动真实后端、生成随机合成账号密码，并启动前端代理。浏览器使用 http://127.0.0.1:4173；请保持该端口空闲，测试不会复用或停止已有占用服务。后端使用随机端口。正常结束自动关闭本次前后端及测试数据库，其他数据库不受影响。
 
@@ -280,7 +280,7 @@ answerMode 为 VERIFIED_CLAIMS 或 DETERMINISTIC；仅模型正常结束、全�
 
 ## M4.5 Agent 前端请求层
 
-src/api/agent.ts 已提供请求层，当前尚未挂载工作台，不新增可操作 UI 入口。它只发送 question 到固定同源 chat API，先取得 CSRF，带 Cookie 与 no-store；总客户端等待 75 秒并支持调用方取消，不自动重试。问题长度／UTF-8 请求体本地校验，不保存问题、token 或结果。
+M4.5 接口小步当时只提供 src/api/agent.ts 请求层，后续已挂载工作台，见下节。请求层只发送 question 到固定同源 chat API，先取得 CSRF，带 Cookie 与 no-store；总客户端等待 75 秒并支持调用方取消，不自动重试。问题长度／UTF-8 请求体本地校验，不保存问题、token 或结果。
 
 闭合响应校验保留 HTTP 200 中的 FAILED／INCOMPLETE，并核对五类证据、当前执行 ID、规范化参数、事实值／单位／来源字段／采集时间及答案引用。派生成功率和平均延迟复核六位 HALF_EVEN 结果，未知值不补零，不安全整数直接拒绝，不静默舍入后端 BIGINT。错误展示使用本地文案，合法且一致的请求 UUID 才显示，原始服务端异常不呈现。
 
@@ -343,3 +343,67 @@ M4 离线里程碑完成；本步只新增验收测试，没有改动生产或�
 2026-12-12 15:02:42 +08:00，92 PASS（新统计单元 13、旧相关 79，已有短链路加强汇总验证），0 失败／错误／跳过，格式、编译及打包通过。证据 .local/evidence/m5.1-summary/，python .local/evidence/m5.1-summary/extract-results.py 已实际 PASS，独立重算短链路速率及分位。
 
 每阶段新增订单 ID 从真实数据库前后差集取得，汇总须与客户端观察的唯一新订单集合完全相等；耗时包括收尾，零样本或不完整测量不生成有效速率。本轮仍是两个 100ms 窗口的两用户短链路，不是三档正式压测。资源采集及独立运行入口仍待补充，详见 [性能验证记录](performance.md)。
+
+## M5.1 资源与连接池单次采集验证
+
+仓库根命令：mvn -B -ntp -f backend/pom.xml -Dtest=LoadResourceProbeTest,PurchaseLoadSummaryTest,ClosedVuLoadTest,ClosedVuLoadHttpTest,PurchaseLoadResponseTest,PurchaseLoadResponseHttpTest,PurchaseLoadPlanTest,PurchaseLoadDataHttpTest,LedgerProbeRulesTest spotless:apply verify。需要 Java 21 与 Docker；只使用 Testcontainers 私有 MySQL。可选 load.vu.evidence 指向 .local/evidence/m5.1-resources/short-run.json 的本机绝对路径，导出本轮短链路、汇总和资源快照。
+
+2026-12-12 17:38:25 +08:00，103 PASS（新增单元 11、原相关 92），0 失败／错误／跳过，格式、编译及打包通过。python .local/evidence/m5.1-resources/extract-results.py 实际 PASS。资源读取位于计时回调之外，每阶段前后各一份；未启动采样后台线程或新增产品接口。
+
+四份快照读取当前测试／客户端／服务端共用 JVM 及本地池，不能解释成独立服务器或数据库容器资源。顺序读取非原子，CPU 比例窗口由 JVM／OS 决定，堆／非堆不是 RSS。周期采样和正式入口仍待补充，三档性能仍 NOT RUN，见 [性能验证记录](performance.md)。
+
+## M5.1 有界周期资源记录验证
+
+仓库根命令：mvn -B -ntp -f backend/pom.xml -Dtest=LoadResourceRecorderTest,LoadResourceProbeTest,PurchaseLoadSummaryTest,ClosedVuLoadTest,ClosedVuLoadHttpTest,PurchaseLoadResponseTest,PurchaseLoadResponseHttpTest,PurchaseLoadPlanTest,PurchaseLoadDataHttpTest,LedgerProbeRulesTest spotless:apply verify。使用 Java 21、Docker 与 Testcontainers 私有 MySQL；可选 load.vu.evidence 指向 .local/evidence/m5.1-recorder/short-run.json 的本机绝对路径，导出周期记录及原短链路证据。
+
+2026-12-12 17:49:43 +08:00，111 PASS（新单元 8、原相关 103），0 失败／错误／跳过，格式、编译及打包通过。python .local/evidence/m5.1-recorder/extract-results.py 实际 PASS。每阶段周期记录为 25ms fixed-delay、32 次容量、2s 收尾；首次采集有界等待完成后才开始购票计时，负载结束先关闭记录器再做账本核验。
+
+本轮周期记录预热 2／正式 1 条，成交 2／4，原四份前后快照保留。停止时丢弃在途读会显式计数，容量耗尽和错误不能忽略；短窗口不保证峰值覆盖。数据库容器资源、正式运行入口与三档性能仍待补充，详见 [性能验证记录](performance.md)。
+
+## M5.1 可复现压测入口
+
+显式执行 scripts/run-purchase-load.ps1，默认 SMOKE（2 VUs、预热 1s、正式计时 2s、每阶段 128 票种）。需要已配置 Java 21、Maven 和 Docker Desktop Linux。每次新建 Testcontainers 私有 MySQL，不接入个人数据库；应用、负载驱动和 JVM 采样共处 Failsafe JVM，前端不参与。
+
+脚本参数 Mode 取 SMOKE／FORMAL；Vus 未给定时短模式为 2、正式为 10。FORMAL 仅接受 10／50／100，固定 10s＋30s，不接受缩短窗口冒充正式结果。TicketsPerPhase 控制每阶段票种容量，范围 32—8192，短／正式默认 128／2048。MavenRepository 可选，仅配置本机缓存路径。参数 0 表示脚本使用模式默认值，其他非法数值由 Java 配置校验拒绝。Maven 的 load.mode／load.vus／load.tickets-per-phase 与这些参数对应。
+
+底层 Maven 入口为 purchase-load profile，Failsafe 只选择 PurchaseLoadIT。脚本选 PurchaseLoadOptionsTest 作参数回归；不替代完整业务测试。每次创建 200 个账号、一个热点活动和互斥阶段票种，库存为 VUs；登录与 CSRF 在计时前完成。证据保存在 .local/evidence/purchase-load/<运行 UUID>/run.json，每次独立目录。Maven 参数 load.output 可指定该归档父目录，脚本默认本仓库 .local/evidence/purchase-load。
+
+归档含配置、部署范围、数据库版本／容器标识、池配置、JVM 最大堆、两阶段样本／统计／资源／账本。失败或断言未通过保持 FAILED 并保留已获得阶段结果；不宣称硬杀进程一定执行 finally。每阶段容量耗尽、未确认交易或资源收尾失败会拒绝通过，不能将日志里的快速拒绝 RPS 解释成成交能力。
+
+本轮实际脚本命令：scripts/run-purchase-load.ps1 -MavenRepository C:\Users\gank\.m2\repository（此缓存路径仅为本次环境，其他机器按需替换或省略）。显式使用本机 JDK 21 与 Docker Desktop Linux。2026-12-12 18:04:26 +08:00，SMOKE 1 项 PASS，参数 17 项重复回归通过；前一轮相关 128 项另行归档，不重复累加。
+
+运行 7a3b1185-33b1-42a4-b2f8-c2cce7b4f6a3：200 账号、256 票种、预热 30／正式计时 55 笔新成交，账本与统计通过。证据校验 python .local/evidence/m5.1-entry/extract-results.py 实际 PASS。数据库容器 CPU／内存、FORMAL 三档、故障触发归档本轮 NOT RUN，详情见 [性能验证记录](performance.md)。
+
+## M5.1 数据库容器资源验证
+
+ContainerResourceProbe 使用本次 Testcontainers MySQL 的实际 ID，通过已有 Docker 客户端读取 stats；无需新配置或外部地址，不关闭共享客户端。正式入口自动归档容器 CPU 当前／前次计数、Docker 时刻、在线 CPU 数、内存 usage／limit 和配置限制。CPU 百分比允许多核超过 100%，内存含缓存，不是 RSS；错误与未知字段如实保留。
+
+本轮相关命令是在前述定向测试列表前增加 ContainerResourceProbeTest，spotless:apply verify，143 PASS。随后再次实际运行 scripts/run-purchase-load.ps1 默认 SMOKE，2026-12-12 18:17:34 +08:00 通过；运行 42d1ac9d-6f66-47af-921d-6b8327e60548，成交 25／41、容器周期记录 1／2。python .local/evidence/m5.1-container/extract-results.py 实际 PASS，独立复算 Docker CPU 并核验账本。
+
+M5.1 门禁完成。三档正式命令使用同一脚本，依次指定 Mode FORMAL、Vus 10／50／100；Java 21／Docker 条件与缓存选项沿用前述说明。每次创建全新私有 MySQL 和唯一归档目录，不复用个人数据；正式结果按运行 UUID及日志核对，不能以 SMOKE 代替。
+
+## M5.2 正式三档复现与结果
+
+在仓库根依次实际执行 scripts/run-purchase-load.ps1 -Mode FORMAL -Vus 10、50、100，每次均传入本机 MavenRepository 缓存选项。Java 21 与 Docker 条件同上。每档默认每阶段 2048 票种、200 个准备账号、独立新建 MySQL，10s 预热＋30s 正式窗口；不同时运行多个档位，前档归档后再执行下一档。
+
+2026-12-12，10／50／100 VUs 分别于 18:22:29／18:26:46／18:30:37 +08:00 BUILD SUCCESS。每档 Failsafe 入口 1 PASS、参数单元 17 重复 PASS，不累计为新增测试。测量新订单 654／786／820，全部持久化与库存不变量通过；速率 21.17／24.11／25.60 新订单/s，分母包含在途请求收尾。
+
+原始归档仍位于 .local/evidence/purchase-load/<UUID>/run.json；每档证据在 .local/evidence/m5.2/vus-10、vus-50、vus-100，包含原始副本、参数及入口 XML、核验结果。archive-run.py 已对每档实际 PASS，summarize.py 实际 PASS 并生成 summary.csv／results.json，核对独立三库、SHA-256、统计、资源和账本。docker-environment.log 为实际 Docker 版本／CPU／内存视图。
+
+完整指标、资源观测、运行 ID与方法限制见 [性能报告](performance.md)。M5 完成；下一步 M6.1 干净环境启动。该完成范围不包含在线模型、独立压测机、SQL 锁／I/O 专项剖析或最终全量交付回归。
+
+
+## 干净源码与空库启动复现（M6.1）
+
+根目录 .env.example 仅含配置占位说明，Spring 不会自动加载此文件，实际配置通过进程环境变量提供。当前交付使用可执行 JAR、Vite 同源开发代理与 Docker MySQL；未提供整套 Compose 部署。
+
+配置上述工具后，在仓库根执行 python scripts/verify-clean-startup.py。Python 3 只用于可选工程审验驱动，不是业务运行依赖；可用 --maven-repository 指定自己的 Maven 缓存。脚本创建唯一源码副本，排除依赖及构建缓存，重新构建后端（执行 ApplicationSmokeTest）和前端（npm ci、类型检查及构建）。
+
+随后创建仅本次使用的空 MySQL，依次验证普通 JAR 启动迁移且不生成业务账号、显式 seed 两次保持数据、Vite 真实代理及未认证拒绝、普通 JAR 重启保留数据。结束时只停止本次进程及容器。日志与结果位于 .local/evidence/m6.1/<运行 UUID>，临时合成凭据文件结束后移除。
+
+2026-12-12 实际运行 c2990f74-1cee-4737-b996-d861fb59680b：十项检查 PASS；七条迁移，203 账号、一个活动、两个票种、零订单；重复 seed／重启前后计数及数据摘要一致。构建冒烟 1 PASS，原始已验证 JAR 归档为该目录 verified-app.jar。此处“干净”指新源码副本、重新构建与空库，复用本机工具链及依赖缓存，不代表全新机器、生产部署或完整回归。
+
+
+## 本地初始化／一键启停／压测看板
+
+用户追加的可直接运行入口：scripts/init-local.ps1、start-local.ps1、stop-local.ps1、run-load-dashboard.ps1、stop-load-dashboard.ps1。详细参数、密码输出、DeepSeek隐藏配置、数据保留及实际验证见 [本地脚本指南](local-quickstart.md)。当前实例前端5174、后端8081、看板8090；URL以脚本输出为准。DeepSeek Key不保存，当前运行MOCK，实际在线NOT RUN。

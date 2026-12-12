@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulsePass · 压测状态</title>
+<style>
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#e4eaf6;background:#0c1221}*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:40px auto;padding:0 24px}h1{margin:12px 0;font-size:32px}h2{font-size:18px}.brand{color:#a5adff;letter-spacing:.16em;font-size:12px}.muted{color:#9eaec8;line-height:1.7}.panel,.card{background:#151e31;border:1px solid #2b3750;border-radius:16px;padding:24px;margin:22px 0}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.card{margin:0;padding:18px}.number{font-size:30px;margin-top:12px;font-variant-numeric:tabular-nums}.tag{display:inline-block;padding:7px 12px;border-radius:20px;background:#29365a;color:#cad4ff}.pass{background:#164b42;color:#8ae7bc}.fail{background:#542931;color:#ffb9bd}svg{width:100%;height:210px;border-bottom:1px solid #334155}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:14px 8px;border-bottom:1px solid #2b3750}td,th{white-space:nowrap}table{min-width:680px}th{color:#9eaec8;font-weight:400}.scroll{overflow-x:auto}.footer{font-size:13px;word-break:break-all}@media(max-width:700px){main{margin-top:22px;padding:0 16px}.cards{grid-template-columns:repeat(2,1fr)}.panel{padding:18px}h1{font-size:26px}}
+</style>
+<main>
+<div class="brand">PULSEPASS / LOAD OBSERVER</div><h1>购票负载 · 实时状态</h1>
+<p class="muted">独立临时数据库，不对当前演示库施压。页面从本次实际日志和归档取数。</p>
+<section class="panel"><span id="status" class="tag">连接中</span><h2 id="stage">等待首个观测</h2><div class="muted" id="config">—</div></section>
+<div class="cards" id="cards"></div>
+<section class="panel"><h2>已观测完成请求 · 累计新成交</h2><p class="muted">含预热；曲线来自每秒观测，不是正式 RPS。准备期间可能保持为零。</p><svg viewBox="0 0 1000 210" preserveAspectRatio="none" role="img" aria-label="累计新成交曲线"><polyline id="line" fill="none" stroke="#929cff" stroke-width="3" points=""></polyline><circle id="dot" r="4" fill="#929cff" cx="0" cy="200"></circle></svg><p class="muted" id="range">暂无购票日志</p></section>
+<section class="panel"><h2>测量阶段结果</h2><p class="muted">真实阶段归档后才展示；未知值显示“尚未取得”。只有完整 Maven 和持久化核验通过才显示 PASS。</p><div class="scroll"><table><thead><tr><th>新成交</th><th>总 RPS</th><th>新订单/s</th><th>P50</th><th>P95</th><th>P99</th></tr></thead><tbody><tr id="metrics"></tr></tbody></table></div><p id="gate" class="muted">等待阶段归档</p></section>
+<p class="muted footer" id="foot">读取中</p>
+</main>
+<script>
+const names={NEW_ORDER:'新成交',REPLAY:'幂等重放',BUSINESS_REJECTION:'业务拒绝',IN_PROGRESS:'处理中',SYSTEM_FAILURE:'系统失败'};
+const stages={BUILD_OR_DATABASE_START:'构建／数据库启动',DATA_PREPARATION:'准备账号、认证和票种',WARMUP_OR_PREPARATION:'准备／预热（已观测到请求）',MEASUREMENT_OR_VALIDATION:'测量／持久化核验',FINISHED:'运行结束'};
+const history=[];const cards=document.getElementById('cards');const values={};
+for(const [key,label] of Object.entries(names)){const card=document.createElement('div');card.className='card';const name=document.createElement('div');name.textContent=label;name.className='muted';const number=document.createElement('div');number.className='number';number.textContent='—';card.append(name,number);cards.append(card);values[key]=number}
+function value(v,suffix=''){return v===null||v===undefined?'尚未取得':String(v)+suffix}
+async function refresh(){try{const response=await fetch('/state',{cache:'no-store'});if(!response.ok)throw Error();const s=await response.json();
+const badge=document.getElementById('status');badge.textContent=s.status;badge.className='tag '+(s.status==='PASS'?'pass':s.status==='FAIL'?'fail':'');
+document.getElementById('stage').textContent=stages[s.stage]||s.stage;
+document.getElementById('config').textContent=`${s.mode} · ${s.vus} VUs · 看板在线 ${s.elapsedSeconds}s · ${s.mode==='FORMAL'?'10s 预热 + 30s 测量':'1s 预热 + 2s 测量（短验证）'}`;
+for(const key of Object.keys(names))values[key].textContent=s.counts[key];
+history.push(s.counts.NEW_ORDER);if(history.length>120)history.shift();const max=Math.max(1,...history);document.getElementById('line').setAttribute('points',history.map((v,i)=>`${i*1000/Math.max(1,history.length-1)},${200-v*180/max}`).join(' '));document.getElementById('dot').setAttribute('cx',history.length>1?'1000':'0');document.getElementById('dot').setAttribute('cy',String(200-history.at(-1)*180/max));document.getElementById('range').textContent=`最近 ${history.length} 次观测 · 纵轴 0—${max} 笔（累计）`;
+const m=s.measured;const row=document.getElementById('metrics');row.replaceChildren();for(const [k,suffix] of [['uniqueNewOrders',''],['totalRps',''],['newOrdersPerSecond',''],['p50Millis',' ms'],['p95Millis',' ms'],['p99Millis',' ms']]){const td=document.createElement('td');td.textContent=value(m?.[k],suffix);row.append(td)}
+document.getElementById('gate').textContent=m?`完整测量：${value(m.measurementComplete)} · 有效交易负载：${value(m.effectiveTransactionLoad)} · 系统错误率：${value(m.systemErrorRate)} · 业务拒绝率：${value(m.businessRejectionRate)}`:'等待阶段归档';
+document.getElementById('foot').textContent=`运行 ${s.runId} · 观测 ${new Date(s.observedAt).toLocaleString('zh-CN')} ${s.failureCode?'· '+s.failureCode:''}`;
+}catch{document.getElementById('status').textContent='连接中断';document.getElementById('stage').textContent='无法取得当前状态；已有数值仅为先前观测'}finally{setTimeout(refresh,1000)}}refresh();
+</script>
+</html>

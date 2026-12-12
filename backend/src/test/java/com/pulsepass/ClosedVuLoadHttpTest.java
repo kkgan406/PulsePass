@@ -2,10 +2,13 @@ package com.pulsepass;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.pulsepass.diagnostics.RuntimeDiagnostics;
 import com.pulsepass.event.domain.EventPatch;
 import com.pulsepass.event.domain.TicketPatch;
 import com.pulsepass.support.ClosedVuLoad;
 import com.pulsepass.support.LedgerProbe;
+import com.pulsepass.support.LoadResourceProbe;
+import com.pulsepass.support.LoadResourceRecorder;
 import com.pulsepass.support.PurchaseLoadPlan;
 import com.pulsepass.support.PurchaseLoadResponse;
 import com.pulsepass.support.PurchaseLoadSummary;
@@ -20,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,6 +33,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ClosedVuLoadHttpTest extends OrderHttpTestSupport {
   @Autowired PlatformTransactionManager transactions;
+  @Autowired RuntimeDiagnostics runtime;
 
   @Test
   void shortWarmupAndMeasuredWindowsCreateOnlyMatchingDurableOrdersAndDrainBeforeLedgerRead()
@@ -61,35 +67,83 @@ class ClosedVuLoadHttpTest extends OrderHttpTestSupport {
       }
       var phases = new LinkedHashMap<String, Object>();
       var summaries = new LinkedHashMap<String, Object>();
+      var resources = new LinkedHashMap<String, Object>();
+      var periodicResources = new LinkedHashMap<String, Object>();
+      var resourceProbe = LoadResourceProbe.jvm(runtime::pool);
       var orderIds = new HashSet<String>();
       for (var phase : PurchaseLoadPlan.Phase.values()) {
+        var resourceBefore = resourceProbe.sample();
         var beforeIds =
             new HashSet<>(jdbc.queryForList("SELECT order_id FROM purchase_order", String.class));
-        var result =
-            ClosedVuLoad.run(
-                2,
-                Duration.ofMillis(100),
-                Duration.ofSeconds(20),
-                64,
-                (vu, iteration) -> {
-                  var intent = plan.intent(vu, phase, iteration);
-                  var requestHeaders = new LinkedHashMap<>(headers.get(vu));
-                  requestHeaders.put("Idempotency-Key", intent.key());
-                  try {
-                    var response =
-                        users
-                            .get(vu)
-                            .sendJson(
-                                "POST",
-                                "/api/orders",
-                                Map.of("ticketTypeId", intent.ticketId()),
-                                false,
-                                requestHeaders);
-                    return PurchaseLoadResponse.classify(response, intent.ticketId(), 19900);
-                  } catch (IOException failure) {
-                    return PurchaseLoadResponse.transportUnknown();
-                  }
-                });
+        var firstResource = new CountDownLatch(1);
+        var recorder =
+            LoadResourceRecorder.start(
+                () -> {
+                  var reading = resourceProbe.sample();
+                  firstResource.countDown();
+                  return reading;
+                },
+                Duration.ofMillis(25),
+                32,
+                Duration.ofSeconds(2));
+        ClosedVuLoad.Result result;
+        try (recorder) {
+          assertThat(firstResource.await(5, TimeUnit.SECONDS)).isTrue();
+          result =
+              ClosedVuLoad.run(
+                  2,
+                  Duration.ofMillis(100),
+                  Duration.ofSeconds(20),
+                  64,
+                  (vu, iteration) -> {
+                    var intent = plan.intent(vu, phase, iteration);
+                    var requestHeaders = new LinkedHashMap<>(headers.get(vu));
+                    requestHeaders.put("Idempotency-Key", intent.key());
+                    try {
+                      var response =
+                          users
+                              .get(vu)
+                              .sendJson(
+                                  "POST",
+                                  "/api/orders",
+                                  Map.of("ticketTypeId", intent.ticketId()),
+                                  false,
+                                  requestHeaders);
+                      return PurchaseLoadResponse.classify(response, intent.ticketId(), 19900);
+                    } catch (IOException failure) {
+                      return PurchaseLoadResponse.transportUnknown();
+                    }
+                  });
+        }
+        var recording = recorder.recording();
+        assertThat(recording.entries()).isNotEmpty();
+        assertThat(recording.capacityReached()).isFalse();
+        assertThat(recording.discardedOnStop()).isBetween(0L, 1L);
+        for (var entry : recording.entries()) {
+          assertThat(entry.errorCode()).isNull();
+          assertThat(entry.startedAfterNanos()).isNotNegative();
+          assertThat(entry.elapsedNanos()).isNotNegative();
+          assertThat(entry.data().pool().available()).isTrue();
+          assertThat(entry.data().memory().heapUsedBytes()).isPositive();
+        }
+        periodicResources.put(phase.name(), recording);
+        var resourceAfter = resourceProbe.sample();
+        for (var reading : List.of(resourceBefore, resourceAfter)) {
+          assertThat(reading.sampledAt()).isNotNull();
+          assertThat(reading.environment().availableProcessors()).isPositive();
+          assertThat(reading.environment().osName()).isNotBlank();
+          assertThat(reading.environment().javaVersion()).startsWith("21");
+          assertThat(reading.memory().heapUsedBytes()).isPositive();
+          assertThat(reading.memory().heapCommittedBytes())
+              .isGreaterThanOrEqualTo(reading.memory().heapUsedBytes());
+          assertThat(reading.pool().available()).isTrue();
+          assertThat(reading.pool().max()).isPositive();
+          assertThat(reading.pool().active()).isNotNegative();
+          assertThat(reading.pool().waiting()).isNotNegative();
+          if (reading.cpu().processCpuNanos() != null)
+            assertThat(reading.cpu().processCpuNanos()).isNotNegative();
+        }
+        resources.put(phase.name(), List.of(resourceBefore, resourceAfter));
         assertThat(result.complete()).isTrue();
         assertThat(result.observedNanos()).isGreaterThanOrEqualTo(result.windowNanos());
         for (var worker : result.workers()) {
@@ -152,6 +206,10 @@ class ClosedVuLoadHttpTest extends OrderHttpTestSupport {
                     phases,
                     "summaries",
                     summaries,
+                    "resources",
+                    resources,
+                    "periodicResources",
+                    periodicResources,
                     "confirmedOrders",
                     orderIds.size(),
                     "ledgerValid",

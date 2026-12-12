@@ -11,4 +11,6 @@ frontend/playwright-report/
 .idea/
 .vscode/
 *.log
+__pycache__/
+*.py[cod]
 
