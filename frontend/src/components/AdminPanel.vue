@@ -137,6 +137,18 @@ async function saveEvent() {
       saleStartsAt: utc(form.saleStartsAt),
       saleEndsAt: utc(form.saleEndsAt),
     };
+    if (Date.parse(input.saleStartsAt) >= Date.parse(input.saleEndsAt))
+      throw new TicketError(
+        '售票结束时间必须晚于售票开始时间，请修改后重试',
+        400,
+        'INVALID_EVENT_SCHEDULE',
+      );
+    if (Date.parse(input.saleEndsAt) > Date.parse(input.eventStartsAt))
+      throw new TicketError(
+        '售票结束时间不能晚于活动开始时间，请修改后重试',
+        400,
+        'INVALID_EVENT_SCHEDULE',
+      );
     const result = selected.value
       ? await ticketApi.editEvent(selected.value.id, input, lifetime.signal)
       : await ticketApi.createEvent(input, lifetime.signal);
@@ -248,6 +260,24 @@ onBeforeUnmount(() => lifetime.abort());
       }}
     </h3>
     <p>以下时间均为北京时间。发布后活动与票种配置冻结。</p>
+    <p id="admin-schedule-help">
+      时间顺序：售票开始 &lt; 售票结束 ≤
+      活动开始。例如：12月13日10:35开售，10:36停售，12月14日10:35开始活动。
+    </p>
+    <p
+      v-if="selected?.status === 'CLOSED'"
+      class="readonly-notice"
+      role="status"
+    >
+      该活动已关闭，活动时间和票种配置不能再修改。请点击“新建活动”创建可编辑的草稿。
+    </p>
+    <p
+      v-else-if="selected?.status === 'PUBLISHED'"
+      class="readonly-notice"
+      role="status"
+    >
+      该活动已发布，活动时间和票种配置已冻结。仍可关闭活动；如需其他配置，请点击“新建活动”。
+    </p>
     <form aria-label="活动表单" class="admin-form" @submit.prevent="saveEvent">
       <label for="admin-event-name"
         >活动名称<input
@@ -273,19 +303,12 @@ onBeforeUnmount(() => lifetime.abort());
           :disabled="frozen"
         ></textarea>
       </label>
-      <label for="admin-event-start"
-        >活动开始<input
-          id="admin-event-start"
-          v-model="form.eventStartsAt"
-          type="datetime-local"
-          required
-          :disabled="frozen"
-      /></label>
       <label for="admin-sale-start"
         >售票开始<input
           id="admin-sale-start"
           v-model="form.saleStartsAt"
           type="datetime-local"
+          aria-describedby="admin-schedule-help"
           required
           :disabled="frozen"
       /></label>
@@ -294,6 +317,16 @@ onBeforeUnmount(() => lifetime.abort());
           id="admin-sale-end"
           v-model="form.saleEndsAt"
           type="datetime-local"
+          aria-describedby="admin-schedule-help"
+          required
+          :disabled="frozen"
+      /></label>
+      <label for="admin-event-start"
+        >活动开始<input
+          id="admin-event-start"
+          v-model="form.eventStartsAt"
+          type="datetime-local"
+          aria-describedby="admin-schedule-help"
           required
           :disabled="frozen"
       /></label>
@@ -377,6 +410,7 @@ onBeforeUnmount(() => lifetime.abort());
 </template>
 <style scoped>
 .admin-workspace {
+  color-scheme: light;
   border-top: 1px solid #dce1ea;
   padding-top: 24px;
   margin: 30px 0;
@@ -423,11 +457,33 @@ onBeforeUnmount(() => lifetime.abort());
 }
 .admin-form input,
 .admin-form textarea {
+  color: #182235;
+  background: #fff;
   width: 100%;
   border: 1px solid #cfd4de;
   border-radius: 8px;
   padding: 10px;
   min-width: 0;
   font: inherit;
+}
+.readonly-notice {
+  padding: 14px 18px;
+  background: #eef2ff;
+  border-left: 4px solid #4454b8;
+  border-radius: 8px;
+  line-height: 1.7;
+}
+.admin-workspace button:disabled,
+.admin-form input:disabled,
+.admin-form textarea:disabled {
+  cursor: not-allowed;
+  color: #667085;
+  background: #f2f4f7;
+  border-color: #d0d5dd;
+  opacity: 1;
+  -webkit-text-fill-color: #667085;
+}
+.admin-workspace[aria-busy='true'] button:disabled {
+  cursor: wait;
 }
 </style>

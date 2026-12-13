@@ -707,3 +707,83 @@ M6.3需求与证据映射、实际环境／命令、版本和未提交状态、�
 可视化入口两次实际SMOKE均BUILD SUCCESS，每次负载入口1与参数17分别PASS，不累计为新增34项。首轮预热32／测量40；最终轮16／19，RPS9.098005、P95 526.3018ms，持久化门禁／独立库清理PASS。底层最终UUID2ceb4d8f-e1c4-4741-b86f-9a5b8d63c252；原始日志／run在.local/evidence/load-dashboard/af28b906-493e-4033-8c63-811e3d8202b6，XML另存local-scripts/load-reports。verify-dashboard.py独立核对最终阶段与UI状态，真实Chromium桌面／窄屏、无页级脚本错误、显示实际测量数据PASS，截图已查看。
 
 最终服务与库只读结果runtime-results.json PASS：前端5174、后端8081、看板8090，演示订单仍0；原8080／5173服务未动。真实DeepSeek在线调用NOT RUN，当前MOCK；真实启动入口默认REAL并隐藏读Key。完整系统671／156／8及FORMAL三档本轮NOT RUN，保留M6/M5历史范围。说明见 [本地脚本指南](local-quickstart.md)。
+
+
+## D2 管理活动只读说明与草稿时间交互修复
+
+2026-12-13，PP-02、PP-10。当前演示活动CLOSED的冻结是原需求，补上原因／新建指引和可辨认禁用态，不解除后端保护。只读提示组件红灯1失败→6通过；时间关系前端校验红灯3失败→11通过。用户原值开售13日10:35、停售10:36、活动14日10:35满足规则，转换补充测试和真实浏览器创建HTTP201及持久化读取均通过，继续编辑／添加票种成功；原请求本身未复现，不虚构根因。
+
+最终前端162项／13文件、类型／构建／lint／格式PASS；相关后端40项（EventDraftHttpTest8、EventScheduleTest12、EventStatusTest20）PASS；真实Chromium9项PASS，另启动1、Java浏览器编排1单列。首轮浏览器曾因旧选择器默认列表仅一项而8通过／1失败，改按测试活动名定位后重跑全9项通过，未删除或放宽断言。最终Maven完成10:44:38 +08:00。
+
+证据.local/evidence/admin-usability：红绿日志、frontend-full.log、backend-reports、browser-first-failed.xml、browser-second.log、browser-results.json、live-ui.json、results.json。最终浏览器截图在.local/evidence/m1.5/browser/admin-usability-final-2。当前实际5174页面只读检查PASS、业务写入0；未读取模型Key或重启REAL实例。完整后端、压测、在线模型本轮NOT RUN。
+
+
+## D3 初始化可执行包检查
+
+2026-12-13：复现日志为JAR缺少主清单入口，包比源码新但不是Boot可执行包。新增4项先红后绿，最终Python16 PASS；实际重新构建／MySQL启动冒烟1 PASS、普通初始化及scripts工作目录下重复初始化两次成功。前后完整业务表及密码摘要相同，没有重置账号或交易数据。证据.local/evidence/init-jar-repair/results.json及原始日志／XML。未修改D2业务，不恢复reopen；完整系统／浏览器／在线模型／压测本轮NOT RUN。
+
+
+## D4 显式开发库数据重置
+
+2026-12-13：目标归属9项、确认／预览／备份保护5项先红后绿，全部Python30 PASS。新建临时MySQL与真实Java HTTP购票／取消／会话夹具验证：运行中拒绝、预览取消无变化、COMMIT前失败整体回滚、正常重置保留表及Flyway、重建203账号／1活动／2票种／60可售库存，历史订单／Key／会话清空。备份导入另一个空schema后八张数据表所有原行和数量一致，fixture清理通过，用户runtime文件哈希未变。
+
+首轮恢复核验脚本因列标题解析错误FAIL，修正无表头输出并加强全行比较后，在另一全新实例完整PASS，证据integration-first.log与integration.log均保留。PowerShell语法PASS；对当前实际用户环境只做--preview，应用仍运行时如预期拒绝，不执行当前开发库重置。证据.local/evidence/reset-local-data，包括红绿、真实MySQL及备份恢复结果。完整业务回归／浏览器／在线模型／压测本轮NOT RUN。操作说明见本地指南第5节。
+
+
+## D5：真实 DeepSeek 诊断失败定位与修复
+
+日期2026-12-13，需求PP-09／PP-12；证据目录.local/evidence/deepseek-full。用户授权临时Key仅用于只读健康查询，不保存Key或模型推理原文。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| 最小真实调用 | Python HTTP200；Java默认HTTP/2 0.589秒、HTTP/1.1 0.462秒均HTTP200；临时Key有效，不证明历史所有网络情况或单独IPv6线路 |
+| 真实产品首轮工具请求 | HTTP200、tool_calls、get_system_health、解码PASS，11.7256172秒；原10秒适配器和阶段上限过短 |
+| 预算TDD | 32项先2失败＋1错误，修复默认60／30／3秒和适配器60秒保护上限后32PASS；旧短预算超时／取消断言保留 |
+| 字段路径缺陷 | 延长预算后仍INCOMPLETE；安全结构探针确认返回status／service／database，缺少/前缀；校验按设计拒绝 |
+| 路径契约TDD | 20项先1FAIL，提示词明确JSON Pointer、必须以/开头及错误示例后20PASS；FactVerifier和声明解析未放宽 |
+| 提示词修复在线复验 | 12.234秒COMPLETE／REAL／VERIFIED_CLAIMS，1证据3事实；临时结构探针仅观察元数据 |
+| 最终相关回归 | 18类215PASS，0失败／错误／跳过；真实MySQL、会话、CSRF、HTTP与工具／证据／安全回归；模型除明确在线项外为受控替身或本地供应商夹具 |
+| 最终包在线验收 | 无探针java -jar，12.157秒COMPLETE／REAL／VERIFIED_CLAIMS，1条get_system_health成功证据，3字段值、证据引用和采集时间全部匹配；临时进程已停止 |
+| 构建与来源 | Maven verify成功，217源码哈希与工作区一致，最终可执行入口及修复类校验PASS；final-regression-results.json保存包SHA-256 |
+| 原运行环境 | 原前后端PID及创建时间仍一致，HTTP200；未替换Key、重启原服务或清库。当前服务须正常停止／重新启动后加载新包 |
+| 本轮NOT RUN | 前端全量、浏览器、后端全量、压测、其他在线问题类型；不以本次健康查询冒称所有在线诊断已验收 |
+
+历史MODEL_FAILED采用安全通用原因，不能全部追认为本次两项根因；原实例也出现过1.782秒完整成功。本次确认的两个独立问题均保留失败证据，并通过修复后最终包在线验证。模型以后仍可能超预算或偏离格式，须如实返回失败／不完整，不能伪报成功。当前预算及启动方式见本地指南第6节。
+
+
+## D6：管理员观察隔离压测
+
+2026-12-13，PP-08／PP-10／PP-12，证据.local/evidence/admin-load。
+
+| 层次 | 实际结果 |
+| --- | --- |
+| Python状态发布／本地配置／构建隔离 | 各缺失行为先红后绿；最终全量33PASS；源码复制排除target及私有配置 |
+| 状态读取单元 | 4项先3FAIL后4PASS，真实值、白名单投影、过期、未知／损坏／超限读取 |
+| 真实MySQL／HTTP | 管理员接口先404红灯；修复后连同读取及原诊断共9PASS，ADMIN200/no-store、匿名401、USER403、业务计数不变 |
+| 前端 | API先6FAIL后6PASS；子区域先7FAIL后8PASS；父监控集成先1FAIL后通过；最终全量177PASS，类型／构建、lint及格式通过 |
+| 首次联调 | 运行中Windows JAR无法rename，构建FAIL；页面正确显示失败。新增独立构建回归先失败后通过，未停止原服务 |
+| 第二次联调 | 隔离短压测PASS，浏览器后续数值核对因夹具baseURL遗漏FAIL，保留证据，未修改产品断言 |
+| 最终联调 | run 6a7f1112-08f9-4640-b75c-aa66beee8bd7，独立SMOKE真实MySQL／持久化核验PASS；Chromium管理员42次实时观测RUNNING→PASS，页面／API／阶段归档一致 |
+| 最终数值 | 累计成交82含预热；MEASURED成交46、22.504669 RPS、P95 328.0023ms、系统失败0；当前业务请求计数0 |
+| 最终可视化 | 桌面1280与手机390无横向溢出，样式截图已核查；最终只改按钮宽度后读取同一真实归档复查，不再施压 |
+| 清理／来源 | 本次临时进程停止、原服务仍HTTP200；源码与成功隔离构建一致；数据及Key未重置或替换 |
+| NOT RUN | 全后端、原全部浏览器用例、正式10／50／100VUs、真实模型；不以相关回归或SMOKE冒称全系统验收 |
+
+启用需正常重启本地前后端一次并使用新压测脚本；原看板已运行时先等其结束再停止／重启。使用入口见本地指南第7节。原根目录JAR重打包失败的中间产物由正常重启时既有可执行包校验／重建处理，不为压测停止用户服务。
+
+
+## D7：Agent直接结论与解释
+
+2026-12-13，PP-09／PP-10；证据.local/evidence/agent-explanation。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 健康结论TDD | 5项先4FAIL／1PASS；补正常／异常／不足／冲突说明后连同原组装19PASS |
+| 其他说明TDD | 补成功率口径、零分母、池现象与库存筛选解释；修正夹具完整性后解释／原组装／事实共38PASS，失败日志保留 |
+| 最终相关后端 | 19类227PASS，真实MySQL／HTTP／会话／安全与证据回归；正常健康为实际探测，DOWN场景为受控依赖替身 |
+| 浏览器 | Chromium 1场景PASS，Java编排1PASS；真实前后端／私有MySQL，MOCK模型，健康问题直接显示正常结论；保留原事实、时间、引用、限制、退出与越权断言 |
+| 前端 | 首次fork启动环境错误未执行用例，限制2worker后177PASS；类型／构建／lint／格式通过，未跳过断言 |
+| 来源及构建 | 228源码文件哈希与独立验证副本一致，可执行包构建通过；原运行JAR和Key未替换 |
+| NOT RUN | 全量后端、其他浏览器场景、正式压测、在线DeepSeek；本次不冒称完成所有在线问答验收 |
+
+结论由当前已校验facts生成，继续拒绝未验证模型文案。完整健康字段才可判定快照正常；未知／不足／冲突明确无法判断，工具失败不判为健康。连接等待不直接归因持续瓶颈，库存非零不承诺购票成功。answerMode与status语义不变，健康正常与Agent执行完整性分开；重启后端加载修复，无需改Key或清库。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadPanel from './LoadPanel.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   monitoringApi,
@@ -179,6 +180,7 @@ onBeforeUnmount(() => lifetime.abort());
       当前账号无监控权限，请退出后重新确认身份。
     </p>
     <template v-else>
+      <LoadPanel @expired="emit('expired')" />
       <section
         class="card"
         aria-label="服务与连接池"

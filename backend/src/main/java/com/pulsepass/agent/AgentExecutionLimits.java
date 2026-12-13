@@ -15,6 +15,6 @@ public record AgentExecutionLimits(Duration overall, Duration model, Duration to
 
   public static AgentExecutionLimits defaults() {
     return new AgentExecutionLimits(
-        Duration.ofSeconds(30), Duration.ofSeconds(10), Duration.ofSeconds(3));
+        Duration.ofSeconds(60), Duration.ofSeconds(30), Duration.ofSeconds(3));
   }
 }

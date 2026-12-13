@@ -197,3 +197,94 @@ it('shows server rejection and session expiry without claiming a completed write
   await flushPromises();
   expect(wrapper.emitted('expired')).toHaveLength(1);
 });
+
+it('explains closed activity read-only fields and allows starting a new editable draft', async () => {
+  vi.mocked(ticketApi.adminEvents).mockResolvedValue({
+    items: [{ ...draft, status: 'CLOSED', salesStatus: 'CLOSED' }],
+    page: 0,
+    size: 20,
+    totalElements: 1,
+  });
+  await ready();
+  await button('管理此活动').trigger('click');
+  expect(wrapper.text()).toContain(
+    '该活动已关闭，活动时间和票种配置不能再修改',
+  );
+  expect(
+    wrapper.get('#admin-event-start').attributes('disabled'),
+  ).toBeDefined();
+  expect(button('添加票种').attributes('disabled')).toBeDefined();
+  expect(button('新建活动').attributes('disabled')).toBeUndefined();
+  await button('新建活动').trigger('click');
+  expect(
+    wrapper.get('#admin-event-start').attributes('disabled'),
+  ).toBeUndefined();
+  expect(button('创建草稿').attributes('disabled')).toBeUndefined();
+  expect(wrapper.text()).not.toContain('该活动已关闭');
+});
+
+it('submits the reported valid Beijing dates without changing their order', async () => {
+  await ready();
+  await wrapper.get('#admin-event-name').setValue('时间复核');
+  await wrapper.get('#admin-location').setValue('测试场地');
+  await wrapper.get('#admin-sale-start').setValue('2026-12-13T10:35');
+  await wrapper.get('#admin-sale-end').setValue('2026-12-13T10:36');
+  await wrapper.get('#admin-event-start').setValue('2026-12-14T10:35');
+  await wrapper.get('form[aria-label="活动表单"]').trigger('submit');
+  await flushPromises();
+  expect(ticketApi.createEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      saleStartsAt: '2026-12-13T02:35:00.000Z',
+      saleEndsAt: '2026-12-13T02:36:00.000Z',
+      eventStartsAt: '2026-12-14T02:35:00.000Z',
+    }),
+    expect.any(AbortSignal),
+  );
+});
+
+it.each(['2026-12-13T10:34', '2026-12-13T10:35'])(
+  'rejects sale end %s before sending a request when sale starts at 10:35',
+  async (end) => {
+    await ready();
+    await wrapper.get('#admin-event-name').setValue('时间复核');
+    await wrapper.get('#admin-location').setValue('测试场地');
+    await wrapper.get('#admin-sale-start').setValue('2026-12-13T10:35');
+    await wrapper.get('#admin-sale-end').setValue(end);
+    await wrapper.get('#admin-event-start').setValue('2026-12-14T10:35');
+    await wrapper.get('form[aria-label="活动表单"]').trigger('submit');
+    await flushPromises();
+    expect(ticketApi.createEvent).not.toHaveBeenCalled();
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      '售票结束时间必须晚于售票开始时间',
+    );
+    expect(button('创建草稿').attributes('disabled')).toBeUndefined();
+  },
+);
+
+it('points out sale end after event start without submitting or freezing the form', async () => {
+  await ready();
+  await wrapper.get('#admin-event-name').setValue('时间复核');
+  await wrapper.get('#admin-location').setValue('测试场地');
+  await wrapper.get('#admin-sale-start').setValue('2026-12-13T10:35');
+  await wrapper.get('#admin-sale-end').setValue('2026-12-14T10:36');
+  await wrapper.get('#admin-event-start').setValue('2026-12-14T10:35');
+  await wrapper.get('form[aria-label="活动表单"]').trigger('submit');
+  await flushPromises();
+  expect(ticketApi.createEvent).not.toHaveBeenCalled();
+  expect(wrapper.get('[role="alert"]').text()).toContain(
+    '售票结束时间不能晚于活动开始时间',
+  );
+  expect(button('创建草稿').attributes('disabled')).toBeUndefined();
+});
+
+it('allows sale end equal to event start', async () => {
+  await ready();
+  await wrapper.get('#admin-event-name').setValue('时间复核');
+  await wrapper.get('#admin-location').setValue('测试场地');
+  await wrapper.get('#admin-sale-start').setValue('2026-12-13T10:35');
+  await wrapper.get('#admin-sale-end').setValue('2026-12-14T10:35');
+  await wrapper.get('#admin-event-start').setValue('2026-12-14T10:35');
+  await wrapper.get('form[aria-label="活动表单"]').trigger('submit');
+  await flushPromises();
+  expect(ticketApi.createEvent).toHaveBeenCalledTimes(1);
+});

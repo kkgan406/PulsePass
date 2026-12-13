@@ -12,6 +12,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / '.local/dev'
@@ -66,15 +67,30 @@ def run(args, env=None, log=None, timeout=180, check=True, cwd=ROOT):
     return result.stdout + result.stderr if check else (result.returncode, result.stdout)
 
 
+def executable_jar(path):
+    try:
+        with zipfile.ZipFile(path) as archive:
+            manifest = archive.read('META-INF/MANIFEST.MF').decode('utf-8')
+            return (
+                'BOOT-INF/classes/com/pulsepass/PulsePassApplication.class' in archive.namelist()
+                and 'Main-Class: org.springframework.boot.loader.launch.JarLauncher' in manifest
+                and 'Start-Class: com.pulsepass.PulsePassApplication' in manifest
+            )
+    except (OSError, KeyError, UnicodeError, zipfile.BadZipFile):
+        return False
+
+
 def build(env, repository=''):
     inputs = [ROOT / 'backend/pom.xml', *list((ROOT / 'backend/src/main').rglob('*'))]
-    if JAR.exists() and JAR.stat().st_mtime >= max(p.stat().st_mtime for p in inputs if p.is_file()):
+    if executable_jar(JAR) and JAR.stat().st_mtime >= max(p.stat().st_mtime for p in inputs if p.is_file()):
         return
     args = ['mvn', '-B', '-ntp', '-f', ROOT / 'backend/pom.xml', '-Dtest=ApplicationSmokeTest']
     if repository:
         args.append('-Dmaven.repo.local=' + repository)
     print('Building backend and running real MySQL startup smoke...', flush=True)
     run(args + ['verify'], env=env, log='build.log', timeout=600)
+    if not executable_jar(JAR):
+        raise RuntimeError('Build did not produce an executable Spring Boot JAR; inspect .local/dev/build.log.')
 
 
 def database(state, env):
@@ -117,7 +133,8 @@ def database(state, env):
 
 def backend_environment(state, env):
     runtime = dict(env, DB_URL=f'jdbc:mysql://127.0.0.1:{state["databasePort"]}/pulsepass?allowPublicKeyRetrieval=true&useSSL=false&connectionTimeZone=UTC',
-                   DB_USERNAME='pulsepass', DB_PASSWORD=state['databasePassword'], PULSEPASS_LLM_MODE='MOCK')
+                   DB_USERNAME='pulsepass', DB_PASSWORD=state['databasePassword'], PULSEPASS_LLM_MODE='MOCK',
+                   PULSEPASS_LOAD_STATUS_DIRECTORY=str(ROOT / '.local/evidence/load-dashboard'))
     runtime.pop('PULSEPASS_LLM_API_KEY', None)
     runtime.pop('DEEPSEEK_API_KEY', None)
     runtime.pop('PULSEPASS_SEED_PASSWORD', None)

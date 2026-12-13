@@ -69,6 +69,8 @@ public class TrustedAnswerAssembler {
         facts.isEmpty()
             ? "本次没有可验证的业务事实，无法判断。"
             : facts.stream().map(this::render).collect(java.util.stream.Collectors.joining("\n"));
+    String explanation = EvidenceExplanation.summarize(facts);
+    if (!explanation.isEmpty()) answer = explanation + "\n依据：\n" + answer;
     return new Answer(
         draft.executionId(),
         status,

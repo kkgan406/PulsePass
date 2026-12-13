@@ -18,6 +18,20 @@ OUTPUT = ROOT / '.local/evidence/load-dashboard'
 CURRENT = OUTPUT / 'current.json'
 
 
+def prepare_workspace(directory):
+    import shutil
+    destination = directory / 'workspace/backend'
+    shutil.copytree(ROOT / 'backend', destination, ignore=shutil.ignore_patterns(
+        'target', '.git', '.local', '.env*', '__pycache__'))
+    return destination
+
+
+def publish_status(value):
+    temporary = OUTPUT / 'admin-state.tmp'
+    temporary.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+    temporary.replace(OUTPUT / 'admin-state.json')
+
+
 def project_status(log, exit_code, report):
     counts = {name: 0 for name in ('NEW_ORDER', 'REPLAY', 'BUSINESS_REJECTION', 'IN_PROGRESS', 'SYSTEM_FAILURE')}
     for outcome in re.findall(r'event=purchase_completed[^\r\n]*?\boutcome=([A-Z_]+)\b', log):
@@ -91,7 +105,19 @@ def serve(args, env, directory):
         def log_message(self, *unused):
             pass
 
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    class StatusServer(ThreadingHTTPServer):
+        last_publication = 0
+
+        def service_actions(self):
+            if time.monotonic() - self.last_publication >= 1:
+                try:
+                    publish_status(snapshot())
+                    self.last_publication = time.monotonic()
+                except OSError:
+                    # Readers mark an old snapshot stale; never claim fresh data on failure.
+                    pass
+
+    server = StatusServer(('127.0.0.1', args.port), Handler)
     current = {'pid': os.getpid(), 'birth': birth(os.getpid()),
                'url': f'http://127.0.0.1:{server.server_port}', 'directory': str(directory)}
     temporary = CURRENT.with_suffix('.tmp')
@@ -99,7 +125,7 @@ def serve(args, env, directory):
     temporary.replace(CURRENT)
 
     def worker():
-        command = ['mvn', '-B', '-ntp', '-f', str(ROOT / 'backend/pom.xml'), '-Ppurchase-load',
+        command = ['mvn', '-B', '-ntp', '-f', str(directory / 'workspace/backend/pom.xml'), '-Ppurchase-load',
                    '-Dtest=PurchaseLoadOptionsTest', '-Dload.mode=' + args.mode,
                    '-Dload.vus=' + str(args.vus), '-Dload.output=' + str(directory / 'runs')]
         if args.maven_repository:
@@ -113,6 +139,7 @@ def serve(args, env, directory):
         import shutil
         command[0] = shutil.which('mvn', path=safe_env['PATH']) or 'mvn'
         try:
+            prepare_workspace(directory)
             with log_path.open('w', encoding='utf-8') as log:
                 process = subprocess.Popen(command, cwd=ROOT, env=safe_env, stdout=log,
                                            stderr=subprocess.STDOUT, creationflags=FLAGS)

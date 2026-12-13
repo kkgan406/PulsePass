@@ -13,9 +13,9 @@ public class ModelConfiguration {
     try {
       return new AgentExecutionLimits(
           Duration.ofMillis(
-              environment.getProperty("PULSEPASS_AGENT_TIMEOUT_MS", Long.class, 30000L)),
+              environment.getProperty("PULSEPASS_AGENT_TIMEOUT_MS", Long.class, 60000L)),
           Duration.ofMillis(
-              environment.getProperty("PULSEPASS_AGENT_MODEL_TIMEOUT_MS", Long.class, 10000L)),
+              environment.getProperty("PULSEPASS_AGENT_MODEL_TIMEOUT_MS", Long.class, 30000L)),
           Duration.ofMillis(
               environment.getProperty("PULSEPASS_AGENT_TOOL_TIMEOUT_MS", Long.class, 3000L)));
     } catch (RuntimeException invalid) {

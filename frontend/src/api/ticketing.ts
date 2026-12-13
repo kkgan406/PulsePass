@@ -159,7 +159,8 @@ const messages: Record<string, string> = {
   CANCELLATION_DEADLINE_PASSED: '活动已开始，无法首次取消订单',
   EVENT_FIELDS_FROZEN: '活动已发布，配置已冻结',
   NO_VALID_TICKET_TYPE: '请先配置至少一个有效票种',
-  INVALID_EVENT_SCHEDULE: '请检查售票起止及活动开始时间',
+  INVALID_EVENT_SCHEDULE:
+    '售票开始必须早于售票结束，售票结束不能晚于活动开始（均为北京时间）',
   INVALID_REQUEST: '请求字段或格式不合法',
 };
 function invalid(): never {

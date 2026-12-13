@@ -39,7 +39,10 @@ class AgentConversationTest {
                       "\"value\"",
                       "6 位小数",
                       "HALF_EVEN",
-                      "本次 SUCCESS 证据");
+                      "本次 SUCCESS 证据",
+                      "JSON Pointer",
+                      "必须以 / 开头",
+                      "不得使用 status、data.status 或 /data/status");
               return end();
             });
     assertThat(conversation.run("test").stopReason()).isEqualTo("MODEL_FINISHED");

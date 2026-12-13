@@ -6,7 +6,7 @@
 
 运行 scripts/init-local.ps1；JAVA_HOME 未指向 Java21 时，附加 --java-home 指向自己的 JDK21目录，可选 --maven-repository 指向自己的缓存。成功后会记住所选Java路径，供后续脚本使用。
 
-脚本为本项目创建带归属标记的 MySQL8.4.7 容器及持久卷，仅绑定127.0.0.1随机端口；复用现有 Flyway 和显式 seed 入口，不维护第二套手工表结构／密码SQL。缺少或过期的JAR会重新构建，并执行真实MySQL启动冒烟。
+脚本为本项目创建带归属标记的 MySQL8.4.7 容器及持久卷，仅绑定127.0.0.1随机端口；复用现有 Flyway 和显式 seed 入口，不维护第二套手工表结构／密码SQL。缺少、过期、损坏或未完成Spring Boot重打包的JAR会重新构建，并执行真实MySQL启动冒烟。构建后仍缺少可执行入口时立即失败，不进入seed；mtime较新不能单独证明包可用。
 
 | 初始账号 | 角色 | 密码 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 运行 scripts/start-local.ps1，默认REAL模式，隐藏询问DeepSeek API Key。也可在当前终端事先配置 DEEPSEEK_API_KEY 或 PULSEPASS_LLM_API_KEY（后者优先）；模型默认deepseek-chat，可用 --model覆盖。Key仅传给后端进程，不通过命令行参数、前端构建变量或本地状态文件保存。脚本不会自动读取.env文件。
 
-已运行时先用 scripts/stop-local.ps1 停止，再切换在线配置。离线演示运行 scripts/start-local.ps1 --model-mode MOCK，页面会明确标识MOCK。本次没有用户提供的真实Key，因此真实供应商调用为NOT RUN，当前运行实例为MOCK。
+已运行时先用 scripts/stop-local.ps1 停止，再切换在线配置。离线演示运行 scripts/start-local.ps1 --model-mode MOCK，页面会明确标识MOCK。历史脚本验收使用MOCK；D5已用用户授权的临时Key验证REAL健康链路，不代表所有在线问题类型均已验证。
 
 后端绑定127.0.0.1，首选8080；前端首选5173，使用Vite同源代理。可通过 --backend-port、--frontend-port指定搜索起点；不复用或停止被占用端口的原服务。脚本等待公开接口及真实代理就绪，输出可访问URL。普通启动不执行seed、不删除数据。日志分别位于 .local/dev/backend.log、frontend.log、npm-ci.log和必要的build.log。
 
@@ -46,6 +46,49 @@
 
 scripts/stop-local.ps1 停止本次前后端；附加 --database 停止所属MySQL，数据卷仍保留。scripts/stop-load-dashboard.ps1 停止所属看板及尚在运行的压测进程树。进程终止同时核对PID及创建时间，避免PID复用误停；容器核对归属标签。没有自动删除数据库、卷或全局停止服务的动作。
 
+## 5. 显式重置开发数据
+
+新增 scripts/reset-local-data.ps1。在scripts目录运行 .\reset-local-data.ps1 --preview 可只检查目标和行数，不备份、不删除、不初始化；需要已安装的Java21配置和Docker。
+
+正式执行前先运行 .\stop-local.ps1 停止前后端（不要附加--database，以保持MySQL运行），关闭其他连接该库的数据库客户端，再运行 .\reset-local-data.ps1。脚本显示目标容器与各表行数，只有输入完整的 RESET pulsepass-local-<本实例标识> 才会继续，输入不匹配即取消。也支持--confirm传入完整文本用于明确的自动化调用；没有无目标的--yes开关。重置期间不要启动任何连接该库的服务。
+
+仅允许runtime.json对应、归属标签／容器名／数据卷／MySQL版本／loopback绑定均匹配的本项目开发实例，且要求预期的InnoDB表结构。不会创建或接管其他数据库，应用仍运行或检测到其他数据库连接时拒绝执行。
+
+确认后先校验可执行JAR，再用mysqldump备份到 .local/dev/backups/before-reset-<时间>-<UUID>.sql；备份失败不删除数据。会话、购票幂等记录、订单、初始化标记、票种、活动和账号在一个事务内按外键顺序DELETE；保留表结构及Flyway迁移历史，不禁用外键、不清卷、不重设AUTO_INCREMENT，因此ID不保证从1开始。
+
+随后重新生成203个默认合成账号、一个售票窗口新鲜的已发布活动和两个票种（50张普通票、10张VIP），订单／幂等历史／会话归零。账号名与runtime.json保存的初始合成密码继续使用；自定义账号、手工改密和原有业务数据不保留，所有旧会话失效。需要查看保存的初始密码，可再运行init-local.ps1；成功后使用start-local.ps1启动并重新登录。
+
+SQL备份包含账号密码摘要、历史数据和会话信息，仅保存在Git忽略的本地目录，不应分享；同名JSON记录重置前后数量和备份路径。备份已验证可在另一个空库恢复，但脚本不自动恢复或修改其他库。删除提交与后续seed是两个步骤；若seed失败，会明确提示备份位置并把initialized标为false，此时按日志排查后重跑init-local.ps1，不会伪报整体成功。
+
+本次仅在新建的独立合成测试库验证重置，未执行当前开发库的清空。独立压测库与可视化归档不会被此脚本重置。
+
 ## 本次验证
 
 实际初始化两次并核验203账号／1活动／2票种／0订单；三个账号的真实Cookie＋CSRF登录、角色及当前身份通过；前后端停止重启通过。压测状态9项和停止归属保护3项共12项单元通过，保留先红后绿；真实SMOKE及Chromium桌面／窄屏验证结果见 .local/evidence/local-scripts。后端、前端业务和原交易测试未改；本轮不冒称重新执行完整671／156／8回归或在线模型。
+
+
+## 6. REAL 运营诊断排查（D5）
+
+2026-12-13实测临时Key有效，Python和Java均可HTTP200访问供应商，Java默认HTTP/2与HTTP/1.1都正常，无需强制更换协议。最小聊天成功不能证明完整Agent请求会在10秒内完成：实际提示词和工具Schema首轮耗时11.73秒，原10秒上限会取消合法响应。现默认整体60秒、单模型30秒、工具3秒；适配器保护上限60秒，仍取整体剩余时间的较小值，不自动重试。可用PULSEPASS_AGENT_TIMEOUT_MS、PULSEPASS_AGENT_MODEL_TIMEOUT_MS和PULSEPASS_AGENT_TOOL_TIMEOUT_MS在服务端配置；已有终端若显式设置旧值，需移除旧覆盖或调整后重启。脚本不加载.env。
+
+另一次请求取得健康证据后为INCOMPLETE，原因是模型返回status而非/status等JSON Pointer路径，事实校验按设计拒绝。现系统指令明确要求以/开头，不放宽校验；模型再次偏离仍安全降级。FAILED且无证据与INCOMPLETE且有证据须分开检查；后者不等于Key失效。保留requestId、executionId、limitations、evidence的状态及安全错误码，结合.local/dev/backend.log定位，勿分享Key、会话或runtime.json。HTTP供应商失败仍采用安全通用错误，不能仅凭MODEL_FAILED判定欠费或网络原因。
+
+修复在独立临时服务验证，原运行实例及Key未替换。使用自己的Key正常停止、重新启动前后端即可加载新包；无需清库。仅刷新前端无法更新后端。
+
+
+## 7. 在管理员监控观察压测
+
+正常停止并重新运行start-local.ps1一次，加载新增管理员接口与自动状态源配置；重新输入自己的DeepSeek Key（如使用REAL），无需init或reset。管理员登录后在“运行监控 → 隔离压测”查看，页面每2秒自动刷新。另开终端运行run-load-dashboard.ps1，短验证或正式10／50／100 VUs方式同第3节。原独立看板仍可使用。
+
+新压测脚本每秒发布状态；已在运行的旧版看板需等其结束后停止，再用新脚本启动。新版本在每次归档的workspace/backend复制源码并独立构建，避免争用运行中JAR。仅给管理员提供观察，不从网页启动负载。
+
+业务监控展示日常实例的真实计数；“隔离压测”展示独立测试实例的日志计数、阶段、趋势与最终MEASURED RPS／P50／P95／P99。两者不合并。准备期间计数可为0，指标未归档显示“尚未取得”；曲线含预热，只保留当前页面最近120次观测。状态超过10秒停止更新会警示；最终结果与观测时间保留到下一次运行覆盖，不把旧结果视为新压测。
+
+后端未配置源、尚未运行、快照损坏、断连和运行失败有各自提示。其他部署可在服务端配置PULSEPASS_LOAD_STATUS_DIRECTORY为受信任共享状态目录；默认不配置，不开放任意文件或远端地址。不要将压测目录设为公开静态文件目录。
+
+
+## 8. Agent为什么先前只列工具事实
+
+旧版为避免输出未经验证的模型文本，只渲染了校验事实，缺少自然语言结论。D7在服务端增加依据已校验事实生成的结论、解释与建议，保留工具记录、引用和采集时间。“系统正常吗”会先明确本次快照正常／异常／证据不足；单独数据库UP不足以说明整体正常，连接等待也不等于已确认持续瓶颈。
+
+正常停止并重新启动本地前后端后生效，无需清库或更换模型Key。若使用REAL，照常隐藏输入自己的有效Key。执行状态“结果不完整”与健康状态不同：模型降级时仍可展示本次已取得的健康事实及有限结论，同时明确降级原因。

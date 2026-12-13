@@ -102,9 +102,28 @@ test('ticketing lifecycle uses real management, purchase, own orders, cancellati
   );
   await signOut(page);
   await signIn(page, 'demo-admin');
-  await admin.getByRole('button', { name: '管理此活动', exact: true }).click();
+  await admin
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByRole('button', { name: '管理此活动', exact: true })
+    .click();
   await admin.getByRole('button', { name: '关闭活动', exact: true }).click();
   await expect(admin.getByText('活动已关闭', { exact: true })).toBeVisible();
+  await expect(admin).toContainText(
+    '该活动已关闭，活动时间和票种配置不能再修改',
+  );
+  await expect(admin.getByLabel('活动开始', { exact: true })).toBeDisabled();
+  await expect(
+    admin.getByRole('button', { name: '添加票种', exact: true }),
+  ).toBeDisabled();
+  await admin.screenshot({
+    path: test.info().outputPath('closed-activity-readonly.png'),
+  });
+  await admin.getByRole('button', { name: '新建活动', exact: true }).click();
+  await expect(admin.getByLabel('活动开始', { exact: true })).toBeEnabled();
+  await expect(
+    admin.getByRole('button', { name: '创建草稿', exact: true }),
+  ).toBeEnabled();
   await signOut(page);
   await signIn(page, 'demo-user-1');
   await tickets.getByRole('button', { name: '查看详情', exact: true }).click();

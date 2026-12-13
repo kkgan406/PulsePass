@@ -5,7 +5,7 @@
 > High-Concurrency Event Ticketing & Agentic Operations Platform  
 > 实习开发测验 · Candidate Assignment · v1.0
 
-本地使用脚本：[初始化、启动、DeepSeek 配置及可视化压测](docs/local-quickstart.md)。
+本地使用脚本：[初始化、启动、DeepSeek 配置、可视化压测及显式数据重置](docs/local-quickstart.md)。
 
 ## 1. 项目背景
 

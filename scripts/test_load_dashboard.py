@@ -1,4 +1,9 @@
 import unittest
+import tempfile
+import json
+from pathlib import Path
+from unittest.mock import patch
+import load_dashboard
 
 from load_dashboard import project_status
 
@@ -55,6 +60,38 @@ class DashboardStatusTest(unittest.TestCase):
         self.assertEqual(result['measured']['p95Millis'], 12.5)
         self.assertIsNone(result['measured']['p99Millis'])
         self.assertEqual(result['stage'], 'FINISHED')
+
+
+class WorkspaceIsolationTest(unittest.TestCase):
+    def test_load_build_uses_source_copy_and_never_live_target_or_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'backend/src/main').mkdir(parents=True)
+            (root/'backend/target').mkdir()
+            (root/'backend/pom.xml').write_text('pom')
+            (root/'backend/src/main/source.txt').write_text('source')
+            (root/'backend/target/live.jar').write_text('locked live package')
+            (root/'backend/.env').write_text('synthetic private config')
+            with patch.object(load_dashboard,'ROOT',root):
+                copied=load_dashboard.prepare_workspace(root/'run')
+            self.assertEqual(copied,root/'run/workspace/backend')
+            self.assertEqual((copied/'pom.xml').read_text(),'pom')
+            self.assertTrue((copied/'src/main/source.txt').exists())
+            self.assertFalse((copied/'target').exists())
+            self.assertFalse((copied/'.env').exists())
+            self.assertEqual((root/'backend/target/live.jar').read_text(),'locked live package')
+
+
+class PublishStatusTest(unittest.TestCase):
+    def test_publish_replaces_only_public_snapshot_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'admin-state.json'
+            target.write_text('{"status":"RUNNING"}', encoding='utf-8')
+            value = {'status': 'PASS', 'counts': {'NEW_ORDER': 7}}
+            with patch.object(load_dashboard, 'OUTPUT', Path(directory)):
+                load_dashboard.publish_status(value)
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), value)
+            self.assertEqual(list(Path(directory).glob('*.tmp')), [])
 
 
 if __name__ == '__main__':

@@ -75,7 +75,7 @@ SESSION Cookie 对应的服务端状态由 MySQL 保存，空闲超时 30 分钟
 
 前置条件：Java 21、Maven、Node、Docker Engine，frontend 已执行 npm ci；在 frontend 下执行 npx playwright install chromium 安装锁定测试版本对应的浏览器。
 
-在根目录执行 mvn -f backend/pom.xml -Pbrowser-e2e verify，即运行后端完整测试及 LoginBrowserIT 编排的八项 Chromium 测试（五项登录、一项只读监控、一项完整票务链路、一项 Agent 工作台）。执行环境中需能访问 Docker；当前上下文无法自动识别时按前文设置 DOCKER_HOST。无需手动配置测试库或测试密码，也不需要先启动个人开发服务。
+在根目录执行 mvn -f backend/pom.xml -Pbrowser-e2e verify，即运行后端完整测试及 LoginBrowserIT 编排的九项 Chromium 测试（五项登录、一项只读监控、一项完整票务链路、一项 Agent 工作台、一项管理员草稿时间及票种配置）。执行环境中需能访问 Docker；当前上下文无法自动识别时按前文设置 DOCKER_HOST。无需手动配置测试库或测试密码，也不需要先启动个人开发服务。
 
 编排器通过 Testcontainers 新建空 MySQL，再启动真实后端、生成随机合成账号密码，并启动前端代理。浏览器使用 http://127.0.0.1:4173；请保持该端口空闲，测试不会复用或停止已有占用服务。后端使用随机端口。正常结束自动关闭本次前后端及测试数据库，其他数据库不受影响。
 
@@ -206,7 +206,7 @@ M4.1 最终受影响回归执行 Maven verify，整体引用 -Dtest=PurchaseMetr
 
 REAL 模式需在启动后端的服务端环境设置 PULSEPASS_LLM_MODE=REAL、PULSEPASS_LLM_API_KEY（真实密钥）和 PULSEPASS_LLM_MODEL（如 deepseek-chat）。不要把密钥写入源码、浏览器或聊天记录。生产供应商地址固定为 https://api.deepseek.com/chat/completions；模型输入不能修改地址、身份或凭据。REAL 配置缺失／非法或模式不是精确 MOCK／REAL 时启动失败，不回退伪装成功。配置成功只证明适配器创建，不表示已在线调用。
 
-真实适配器为非流式 function calling：服务端发送五个工具 Schema，接收模型选出的一个或多个调用，调用结果可关联 tool_call_id 回传到后续轮次。出站对话最多 64 条，请求／响应体各最多 1 MiB；单次等待最多 10 秒并服从调用方较小预算，连接预算 3 秒。读取整个响应体也受等待预算约束；不跟随重定向，不自动重试，供应商异常正文及密钥不进入安全错误消息。应用关闭会取消客户端请求。
+真实适配器为非流式 function calling：服务端发送五个工具 Schema，接收模型选出的一个或多个调用，调用结果可关联 tool_call_id 回传到后续轮次。出站对话最多 64 条，请求／响应体各最多 1 MiB；单次等待最多 60 秒并服从调用方较小预算（当前模型阶段默认 30 秒），连接预算 3 秒。读取整个响应体也受等待预算约束；不跟随重定向，不自动重试，供应商异常正文及密钥不进入安全错误消息。应用关闭会取消客户端请求。
 
 离线契约测试使用进程内、仅绑定 127.0.0.1 的 HTTP 供应商夹具和合成凭据，真实发送／接收 HTTP，测试替换地址只限 agent 包内构造器，不提供请求字段或生产配置入口。运行 Maven test／verify，整体引用 -Dtest=DeepSeekModelAdapterTest,ModelConfigurationTest,ScriptedMockModelAdapterTest，沿用本地 Java 21 与 Maven 缓存参数。单独这些测试不需要 MySQL；包含真实授权与工具服务回归时继续使用 Testcontainers 私有 MySQL。
 
@@ -230,7 +230,7 @@ REAL 模式需在启动后端的服务端环境设置 PULSEPASS_LLM_MODE=REAL、
 
 本节更新前一小步的“预算尚未实现”边界：内部调度已具备整体、模型与工具等待预算，有界隔离与身份传播。仍未开放产品 Agent chat 路由，证据生成和事实／引用校验仍待后续步骤。
 
-服务端可设置三个整数毫秒环境变量：PULSEPASS_AGENT_TIMEOUT_MS 默认 30000，PULSEPASS_AGENT_MODEL_TIMEOUT_MS 默认 10000，PULSEPASS_AGENT_TOOL_TIMEOUT_MS 默认 3000。每项范围 1—60000，缺省使用默认值，0、负数、溢出／超限或非整数导致启动失败；请求体和模型不能修改预算。单阶段上限可以大于整体预算，实际每次等待始终取阶段上限和本次整体剩余时间较小值；真实模型适配器另有 10 秒自身上限。6 轮及 10 次工具执行上限不变。
+服务端可设置三个整数毫秒环境变量：PULSEPASS_AGENT_TIMEOUT_MS 默认 60000，PULSEPASS_AGENT_MODEL_TIMEOUT_MS 默认 30000，PULSEPASS_AGENT_TOOL_TIMEOUT_MS 默认 3000。每项范围 1—60000，缺省使用默认值，0、负数、溢出／超限或非整数导致启动失败；请求体和模型不能修改预算。单阶段上限可以大于整体预算，实际每次等待始终取阶段上限和本次整体剩余时间较小值；真实模型适配器另有 60 秒保护上限。6 轮及 10 次工具执行上限不变。
 
 编排默认最多占用 4 个隔离执行槽。超时取消并中断任务，工具记录保留规范化参数、FAILED、安全错误码和 null data；之前完成的结果保留，迟到数据不会变为本次成功结果。OVERALL_TIMEOUT、MODEL_TIMEOUT、TOOL_TIMEOUT、INTERRUPTED、EXECUTION_BUSY 区分整体、阶段、中断及容量不足。底层驱动若忽略中断，会继续占用原槽直到返回，满额时拒绝后续任务；这不是底层 I/O 已被强制终止的证明，也不是整个 HTTP 链路的硬截止承诺。
 
@@ -407,3 +407,16 @@ M5.1 门禁完成。三档正式命令使用同一脚本，依次指定 Mode FOR
 ## 本地初始化／一键启停／压测看板
 
 用户追加的可直接运行入口：scripts/init-local.ps1、start-local.ps1、stop-local.ps1、run-load-dashboard.ps1、stop-load-dashboard.ps1。详细参数、密码输出、DeepSeek隐藏配置、数据保留及实际验证见 [本地脚本指南](local-quickstart.md)。当前实例前端5174、后端8081、看板8090；URL以脚本输出为准。DeepSeek Key不保存，当前运行MOCK，实际在线NOT RUN。
+
+
+2026-12-13 管理页补充：已关闭／已发布活动的配置按规则只读，页面会说明原因；点击“新建活动”可创建可编辑草稿。时间字段依次为售票开始、售票结束、活动开始，均按北京时间输入，约束为开始早于结束、结束不晚于活动开始；非法关系在提交前明确提示。当前Vite页面热更新生效，无须重启后端或重设DeepSeek Key。
+
+
+### D5 修复生效与在线诊断
+
+当前默认整体／模型／工具预算为 60／30／3 秒，历史阶段结果保留当时配置。REAL 健康链路已真实验证，见测试报告 D5；已有运行进程不会自动加载源码改动或终端新 Key。先运行 scripts/stop-local.ps1，再运行 scripts/start-local.ps1，隐藏输入自己的有效 Key，脚本重新构建过期包，最终网址以输出为准。无需重新初始化或重置数据库。前端 Agent 请求预算 75 秒已覆盖默认 60 秒编排预算。
+
+
+### D6 管理员观察隔离压测
+
+使用本地脚本正常停止并重新启动前后端后，管理员“运行监控 → 隔离压测”每2秒观察最新运行，启动run-load-dashboard.ps1即可产生状态。压测源码在各run的workspace/backend独立构建，MySQL仍隔离；最终MEASURED指标与当前业务指标分开显示。完整使用与停更说明见local-quickstart.md第7节；状态源PULSEPASS_LOAD_STATUS_DIRECTORY由本地启动脚本自动设置。无需初始化或清空业务数据。

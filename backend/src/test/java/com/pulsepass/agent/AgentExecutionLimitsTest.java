@@ -22,13 +22,21 @@ class AgentExecutionLimitsTest {
           .withBean(ObjectMapper.class, ObjectMapper::new);
 
   @Test
-  void defaultsAreThirtyTenAndThreeSeconds() {
+  void defaultsAllowSixtySecondsOverallAndThirtyForEachModelTurn() {
     context.run(
         ctx ->
             assertThat(ctx.getBean(AgentExecutionLimits.class))
                 .isEqualTo(
                     new AgentExecutionLimits(
-                        Duration.ofSeconds(30), Duration.ofSeconds(10), Duration.ofSeconds(3))));
+                        Duration.ofSeconds(60), Duration.ofSeconds(30), Duration.ofSeconds(3))));
+  }
+
+  @Test
+  void directConversationDefaultsMatchTheServerConfiguration() {
+    assertThat(AgentExecutionLimits.defaults())
+        .isEqualTo(
+            new AgentExecutionLimits(
+                Duration.ofSeconds(60), Duration.ofSeconds(30), Duration.ofSeconds(3)));
   }
 
   @Test

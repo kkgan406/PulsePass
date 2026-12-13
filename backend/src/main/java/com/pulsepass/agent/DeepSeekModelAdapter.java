@@ -75,8 +75,8 @@ public final class DeepSeekModelAdapter implements ModelAdapter, AutoCloseable {
     if (budget == null || budget.isNegative() || budget.isZero())
       throw new ModelCallException("MODEL_TIMEOUT");
     long nanos =
-        budget.compareTo(Duration.ofSeconds(10)) > 0
-            ? TimeUnit.SECONDS.toNanos(10)
+        budget.compareTo(Duration.ofSeconds(60)) > 0
+            ? TimeUnit.SECONDS.toNanos(60)
             : budget.toNanos();
     long started = System.nanoTime();
     byte[] body = encode(messages);

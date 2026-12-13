@@ -32,6 +32,10 @@ test('administrator workbench shows real mock diagnostics and evidence, then cle
   await expect(panel.getByLabel('Agent 回答', { exact: true })).toHaveText(
     data.answer,
   );
+  expect(data.answer).toMatch(/^结论：本次采集时系统状态正常/);
+  await expect(panel.getByLabel('Agent 回答', { exact: true })).toContainText(
+    '服务和数据库访问均正常',
+  );
   await expect(panel).toContainText('结果不完整');
   await expect(panel).toContainText('MOCK · 模拟模式，非在线模型');
   await expect(panel).toContainText(data.executionId);

@@ -1,3 +1,4 @@
+import LoadPanel from './LoadPanel.vue';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
@@ -249,4 +250,9 @@ it('shows persisted inconsistency explicitly rather than changing values to bala
   await ready();
   expect(wrapper.text()).toContain('库存与确认订单不一致');
   expect(wrapper.get('[data-testid="stat-available"]').text()).toBe('6');
+});
+
+it('includes the isolated load observer inside administrator monitoring', async () => {
+  await ready();
+  expect(wrapper.findComponent(LoadPanel).exists()).toBe(true);
 });

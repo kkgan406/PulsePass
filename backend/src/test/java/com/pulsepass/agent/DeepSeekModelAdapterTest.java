@@ -30,6 +30,7 @@ class DeepSeekModelAdapterTest {
   private volatile int status = 200;
   private volatile String response = stop("完成");
   private volatile boolean stallBody;
+  private volatile long responseDelayMillis;
   private DeepSeekModelAdapter adapter;
   private static final Duration BUDGET = Duration.ofSeconds(3);
   private static final List<ModelAdapter.Message> INITIAL =
@@ -53,6 +54,7 @@ class DeepSeekModelAdapterTest {
           exchange.sendResponseHeaders(status, bytes.length);
           try {
             if (stallBody) release.await(5, TimeUnit.SECONDS);
+            if (responseDelayMillis > 0) release.await(responseDelayMillis, TimeUnit.MILLISECONDS);
             exchange.getResponseBody().write(bytes);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -225,6 +227,17 @@ class DeepSeekModelAdapterTest {
         .extracting("code")
         .isEqualTo("MODEL_TIMEOUT");
     assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void aProviderTakingOverTenSecondsCanCompleteWithinTheSuppliedBudget() {
+    responseDelayMillis = 11000;
+    response = stop("slow provider completed");
+    var start = System.nanoTime();
+    assertThat(adapter.complete(INITIAL, Duration.ofSeconds(15)).content())
+        .isEqualTo("slow provider completed");
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThan(Duration.ofSeconds(10));
     assertThat(requests).hasSize(1);
   }
 

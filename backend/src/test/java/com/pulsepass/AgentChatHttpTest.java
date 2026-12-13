@@ -194,6 +194,51 @@ class AgentChatHttpTest extends OrderHttpTestSupport {
     assertThat(response.body()).doesNotContain("secret-value", "untrustedModelText");
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void healthQuestionReturnsADirectEvidenceBackedConclusion(boolean healthy) throws Exception {
+    if (!healthy)
+      doReturn(new RuntimeDiagnostics.Health("DOWN", "UP", "DOWN", java.time.Instant.now()))
+          .when(runtime)
+          .health();
+    when(model.mode()).thenReturn(ModelAdapter.Mode.MOCK);
+    when(model.complete(anyList(), any()))
+        .thenReturn(
+            new ModelAdapter.Turn(
+                null, List.of(new ModelAdapter.ToolCall("health", "get_system_health", "{}"))))
+        .thenAnswer(
+            invocation -> {
+              List<ModelAdapter.Message> history = invocation.getArgument(0);
+              var evidence = json.readTree(history.get(3).content());
+              var content = json.createObjectNode();
+              var claims = content.putArray("claims");
+              for (var field : List.of("status", "service", "database"))
+                claims
+                    .addObject()
+                    .put("evidenceId", evidence.path("evidenceId").asText())
+                    .put("field", "/" + field)
+                    .set("value", evidence.path("data").get(field));
+              return new ModelAdapter.Turn(content.toString(), List.of());
+            });
+    var response =
+        login("demo-admin")
+            .sendJson("POST", "/api/admin/agent/chat", Map.of("question", "现在系统状态正常吗？"), true);
+    assertThat(response.statusCode()).isEqualTo(200);
+    var result = body(response);
+    assertThat(result.path("status").asText()).isEqualTo("COMPLETE");
+    assertThat(result.path("answer").asText())
+        .startsWith(healthy ? "结论：本次采集时系统状态正常" : "结论：本次采集发现系统状态异常")
+        .contains("依据：");
+    assertThat(result.path("facts")).hasSize(3);
+    var evidence = result.path("evidence").get(0);
+    for (var fact : result.path("facts")) {
+      assertThat(fact.path("value"))
+          .isEqualTo(evidence.path("data").at(fact.path("field").asText()));
+      assertThat(result.path("answer").asText())
+          .contains("[" + fact.path("evidenceId").asText() + "]", fact.path("observedAt").asText());
+    }
+  }
+
   @Test
   void modelUnavailableReturnsStructuredFailedExecutionWithNoInventedFacts() throws Exception {
     when(model.mode()).thenReturn(ModelAdapter.Mode.MOCK);

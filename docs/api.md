@@ -219,3 +219,13 @@ HTTP 200 表示已取得结构化执行结果，客户端必须读取 status，�
 错误正文只含 code、固定 message 和 requestId，不回显问题、异常或供应商信息。成功及控制器错误响应均 no-store，并返回应用生成的 X-Request-Id；忽略客户端自报请求 ID，错误正文和响应头保持一致。安全过滤器仍使用现有认证错误契约。成功日志关联 requestId、executionId、状态、模型／答案模式和证据数；不记录问题、工具结果、凭据或原始模型输出。
 
 默认 Mock 固定文案会被安全装配器识别为不可验证模型文案，返回标注 DETERMINISTIC／INCOMPLETE 的真实事实；不能将此状态改称完整在线推理成功。产品工作台已接入此契约，公开 A01—A07 完整验收仍待后续步骤。
+
+
+## 本地隔离压测观察（D6）
+
+GET /api/admin/load-test，ADMIN会话，Cache-Control: no-store；游客401、USER403。200返回available、reason、stale、snapshot；未配置NOT_CONFIGURED、未运行NO_RUN、非法／不可读STATUS_UNAVAILABLE均available=false、snapshot=null，不冒充零值。正常snapshot包含status(RUNNING/PASS/FAIL)、stage、mode、vus、runId、elapsedSeconds、observedAt、counts、measured、failureCode。counts含预热；measured仅MEASURED阶段，没有归档为null，单项未知为null。RUNNING超过10秒停更stale=true；已结束归档仍可查看，需结合runId与observedAt。不返回日志或路径，不提供写入或启动压测操作。
+
+
+### D7 Agent回答说明
+
+/api/admin/agent/chat的响应字段不变。answer现在在原事实明细前给出基于已校验facts的结论与解释，保留当前evidenceId引用；正常／异常结论只限本次采集，证据不足明确无法判断。status描述执行完整性，与健康状态不同：INCOMPLETE也可能包含已成功取得的健康结论。未验证模型自由文案仍不展示。
